@@ -1,0 +1,16 @@
+[package]
+name = "file-renamer-cli"
+description = "Command line interface of File Renamer."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "file-renamer"
+path = "src/main.rs"
+
+[dependencies]
+file-renamer-core = { path = "../core" }
+clap = { version = "4", features = ["derive"] }
+serde_json = "1"

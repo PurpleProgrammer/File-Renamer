@@ -1,0 +1,121 @@
+# File Renamer
+
+Benennt Filme, Serien, Musik, Fotos und beliebige andere Dateien um. Zuerst zeigt File Renamer, wie jede Datei heissen würde; geändert wird erst nach deiner Bestätigung, und jede Umbenennung lässt sich zurücknehmen.
+
+Version 0.1, geschrieben in Rust. Desktop-App (Tauri) für Windows, macOS und Linux, dazu ein Kommandozeilenwerkzeug. Oberfläche auf Deutsch und Englisch.
+
+## Was Version 0.1 kann
+
+| Bereich | Woher die Namen kommen |
+| --- | --- |
+| Filme | Titel und Jahr von TMDb (eigener, kostenloser Schlüssel nötig) |
+| Serien | Staffel, Folge und Folgentitel von TVmaze (ohne Schlüssel) oder TMDb |
+| Musik | Tags in MP3, FLAC, M4A, OGG, Opus, WAV und weiteren |
+| Fotos | Aufnahmedatum und Kamera aus den EXIF-Daten, sonst das Dateidatum |
+| Alle Dateien | Regeln: Text ersetzen (auch mit regulären Ausdrücken), Schreibweise, einfügen, entfernen, nummerieren |
+| Prüfsummen | SFV (CRC32), MD5, SHA-1, SHA-256 berechnen, als Datei speichern und prüfen |
+
+Dazu in allen Bereichen:
+
+- Vorschau mit Markierung der Wörter, die neu in den Namen kommen
+- Umbenennen, Kopieren, Hardlink oder symbolische Verknüpfung, oder nur testen
+- Zielordner und Unterordner über die Vorlage (`/` beginnt einen Ordner)
+- Erkennung belegter und doppelter Namen: überspringen, nummerieren oder ersetzen
+- Verlauf mit Rückgängig, auch nach einem Neustart
+- Untertitel behalten ihr Sprachkürzel (`Film.de.srt`)
+
+## Namensvorlagen
+
+| Schreibweise | Bedeutung |
+| --- | --- |
+| `{n}` | Wert einsetzen |
+| `{s:02}` | Zahl mit führenden Nullen |
+| `{date:%Y-%m-%d}` | Datum formatieren |
+| `{n\|upper}` | Filter: `upper`, `lower`, `title`, `trim`, `ascii`, `dots`, `underscores`, `replace(a,b)`, `first(n)`, `pad(n)` |
+| `[ ({y})]` | Gruppe entfällt, wenn ein Wert darin fehlt |
+| `/` | neuer Ordner |
+
+Werte je Bereich:
+
+- Filme: `n` Titel, `y` Jahr, `original` Originaltitel
+- Serien: `n` Serie, `s` Staffel, `e` Folge, `t` Folgentitel, `s00e00`, `sxe`, `y`, `airdate`
+- Musik: `artist`, `albumartist`, `album`, `title`, `track`, `disc`, `year`, `genre`
+- Fotos: `date`, `camera`, `make`
+- Überall: `fn` bisheriger Name, `ext`, `folder`, `i` laufende Nummer, `modified` Änderungsdatum
+
+Beispiele: `{n} ({y})`, `{n}/Staffel {s:02}/{n} - {s00e00} - {t}`, `{albumartist}/{album}/{track:02} {title}`, `{date:%Y}/{date:%Y-%m-%d %H.%M.%S}`.
+
+## Kommandozeile
+
+```bash
+file-renamer rename "D:\Filme" --mode movie --action test
+```
+
+```bash
+file-renamer rename "D:\Serien\Dark" --mode series --format "{n}/Staffel {s:02}/{n} - {s00e00} - {t}"
+```
+
+```bash
+file-renamer rename "D:\Musik" --mode music --recursive --format "{albumartist}/{album}/{track:02} {title}"
+```
+
+```bash
+file-renamer rename "D:\Scans" --replace "scan_=Beleg " --number
+```
+
+```bash
+file-renamer undo
+```
+
+```bash
+file-renamer check create "D:\Filme" --algo sha256
+```
+
+```bash
+file-renamer config set tmdb-key DEIN_SCHLUESSEL
+```
+
+`file-renamer --help` zeigt alle Befehle.
+
+## TMDb-Schlüssel
+
+Für Filme braucht File Renamer deinen eigenen Schlüssel: Konto auf themoviedb.org anlegen, dann Einstellungen, API. Der Schlüssel wird nur lokal in den Einstellungen gespeichert. Dieses Produkt nutzt die TMDb-API, ist aber nicht von TMDb unterstützt oder zertifiziert.
+
+## Selbst bauen
+
+Voraussetzung: [Rust](https://rustup.rs) und Node.js. Unter Linux zusätzlich die [Tauri-Bibliotheken](https://tauri.app/start/prerequisites/).
+
+```bash
+cargo test -p file-renamer-core -p file-renamer-cli
+```
+
+```bash
+cargo build --release -p file-renamer-cli
+```
+
+```bash
+npx @tauri-apps/cli@2 build
+```
+
+Die Installer liegen danach unter `target/release/bundle`. Auf GitHub baut der Workflow „Installers“ sie für Windows, macOS und Linux, sobald ein Tag wie `v0.1.0` gepusht wird.
+
+## Aufbau
+
+- `crates/core`: Namenserkennung, Vorlagen, Regeln, Quellen, Verlauf, Prüfsummen
+- `crates/cli`: Kommandozeile
+- `src-tauri`: Desktop-App, dünne Schicht über dem Kern
+- `ui`: Oberfläche (HTML, CSS, JavaScript ohne Build-Schritt)
+
+## Geplant bis 1.0
+
+- Überwachte Ordner: neue Dateien automatisch benennen und einsortieren
+- Episodenlisten ansehen und exportieren
+- Untertitel suchen und herunterladen
+- Archive entpacken, Medieninformationen anzeigen
+- Auswahl zwischen mehreren Treffern pro Datei
+- Anime (AniDB), Musik-Erkennung ohne Tags
+- Einträge im Explorer-Kontextmenü
+
+## Herkunft
+
+File Renamer ist eine eigenständige Neuentwicklung. Der Funktionsumfang orientiert sich an verbreiteten Umbenennungswerkzeugen; Code, Grafiken und Texte anderer Programme sind nicht enthalten. Schriften: Instrument Sans und IBM Plex Mono (SIL Open Font License, siehe `ui/fonts`).

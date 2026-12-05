@@ -1,0 +1,35 @@
+//! File Renamer core.
+//!
+//! The flow is always the same: collect files, build a preview
+//! ([`engine::preview`]), then apply it ([`history::apply`]). Every applied
+//! change is recorded and can be taken back ([`history::undo`]).
+
+pub mod checksum;
+pub mod engine;
+pub mod history;
+pub mod media;
+pub mod parse;
+pub mod provider;
+pub mod rules;
+pub mod settings;
+pub mod template;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("template: {0}")]
+    Template(String),
+    #[error("rule: {0}")]
+    Rule(String),
+    #[error("{0}")]
+    Http(String),
+    #[error("missing_api_key")]
+    MissingApiKey,
+    #[error("{0}")]
+    Unsupported(String),
+    #[error("{0}")]
+    Other(String),
+}
