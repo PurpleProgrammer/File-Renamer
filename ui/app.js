@@ -1,0 +1,746 @@
+// File Renamer interface. Talks to the Rust core through Tauri commands.
+'use strict';
+
+const MODES = ['movie', 'series', 'music', 'photo', 'general'];
+const DEFAULT_TEMPLATE = {
+  movie: '{n}[ ({y})]',
+  series: '{n} - {s00e00}[ - {t}]',
+  music: '{artist} - {title}',
+  photo: '{date:%Y-%m-%d %H.%M.%S}',
+  general: '{fn}',
+};
+const PLACEHOLDERS = {
+  movie: ['{n}', '{y}', '{original}', '{fn}', '[ ({y})]', '{n|dots}'],
+  series: ['{n}', '{s00e00}', '{sxe}', '{t}', '{s:02}', '{e:02}', '{y}', '{airdate}', '/'],
+  music: ['{artist}', '{albumartist}', '{album}', '{title}', '{track:02}', '{disc}', '{year}', '{genre}', '/'],
+  photo: ['{date:%Y-%m-%d %H.%M.%S}', '{date:%Y}', '{date:%m}', '{camera}', '{make}', '{fn}', '{i:03}', '/'],
+  general: ['{fn}', '{i:03}', '{folder}', '{modified:%Y-%m-%d}', '{fn|lower}', '{fn|ascii}', '/'],
+};
+const RULE_DEFAULTS = {
+  replace: { type: 'replace', find: '', with: '', regex: false, case_sensitive: false },
+  case: { type: 'case', mode: 'title' },
+  insert: { type: 'insert', text: '', position: 'end' },
+  remove: { type: 'remove', from: 0, count: 1 },
+  trim: { type: 'trim' },
+  number: { type: 'number', start: 1, step: 1, pad: 2, position: 'end', separator: ' ' },
+};
+
+const state = {
+  view: 'movie',
+  files: { movie: [], series: [], music: [], photo: [], general: [] },
+  items: [],
+  rules: [],
+  output: null,
+  query: { movie: '', series: '' },
+  settings: null,
+  busy: false,
+  previewRun: 0,
+  sums: { files: [], rows: [], verify: null },
+};
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+const baseName = (p) => String(p).split(/[\\/]/).pop();
+const dirName = (p) => String(p).replace(/[\\/][^\\/]*$/, '');
+const isRename = () => MODES.includes(state.view);
+
+let invoke;
+let dialog;
+
+// ---------- Start ----------
+
+async function start() {
+  const tauri = window.__TAURI__;
+  if (tauri) {
+    invoke = tauri.core.invoke;
+    dialog = tauri.dialog;
+    const { listen } = tauri.event;
+    listen('tauri://drag-enter', () => dropZone()?.classList.add('over'));
+    listen('tauri://drag-leave', () => dropZone()?.classList.remove('over'));
+    listen('tauri://drag-drop', (event) => {
+      dropZone()?.classList.remove('over');
+      addPaths(event.payload.paths || []);
+    });
+  } else {
+    // Opened in a browser: use sample data so the interface can be tried without the app.
+    await new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'mock.js';
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.append(script);
+    });
+    invoke = window.MOCK.invoke;
+    dialog = window.MOCK.dialog;
+  }
+
+  state.settings = await invoke('settings_get');
+  setLanguage(state.settings.ui_language);
+  const info = await invoke('app_info');
+  $('version').textContent = `Version ${info.version}`;
+  $('settings-home').textContent = t('settings.home', { path: info.home });
+  $('action').value = state.settings.action || 'move';
+  $('conflict').value = state.settings.on_conflict || 'skip';
+
+  bind();
+  buildRuleMenu();
+  show('movie');
+  if (window.MOCK?.autoload) addPaths(window.MOCK.autoload);
+}
+
+function dropZone() {
+  if (isRename()) return $('drop-rename');
+  if (state.view === 'checksums') return $('drop-sums');
+  return null;
+}
+
+function bind() {
+  document.querySelectorAll('.rail-item').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
+  document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => pick(b.dataset.pick)));
+
+  let timer;
+  const later = () => {
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 300);
+  };
+  $('template').addEventListener('input', () => {
+    state.settings.templates[state.view] = $('template').value;
+    saveSettings(true);
+    later();
+  });
+  $('query').addEventListener('input', () => {
+    state.query[state.view] = $('query').value;
+    later();
+  });
+  $('source').addEventListener('change', () => {
+    if (state.view === 'series') {
+      state.settings.series_source = $('source').value;
+      saveSettings(true);
+    }
+    refresh();
+  });
+  $('clear').addEventListener('click', () => {
+    state.files[state.view] = [];
+    refresh();
+  });
+  $('output').addEventListener('click', chooseOutput);
+  $('action').addEventListener('change', () => {
+    state.settings.action = $('action').value;
+    saveSettings(true);
+    renderSummary();
+  });
+  $('conflict').addEventListener('change', () => {
+    state.settings.on_conflict = $('conflict').value;
+    saveSettings(true);
+    renderSummary();
+  });
+  $('go').addEventListener('click', go);
+  $('rule-add').addEventListener('change', () => {
+    const type = $('rule-add').value;
+    if (type) state.rules.push({ ...RULE_DEFAULTS[type] });
+    $('rule-add').value = '';
+    renderRules();
+    refresh();
+  });
+
+  $('sum-files').addEventListener('click', () => pick('files'));
+  $('sum-folder').addEventListener('click', () => pick('folder'));
+  $('sum-algo').addEventListener('change', computeSums);
+  $('sum-save').addEventListener('click', saveSums);
+  $('sum-verify').addEventListener('click', verifySums);
+
+  $('settings-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    Object.assign(state.settings, {
+      tmdb_key: $('set-key').value.trim(),
+      language: $('set-lang').value,
+      series_source: $('set-series').value,
+      ui_language: $('set-ui').value,
+    });
+    await saveSettings(false);
+    setLanguage(state.settings.ui_language);
+    buildRuleMenu();
+    toast(t('toast.saved'));
+  });
+}
+
+async function saveSettings(quiet) {
+  try {
+    await invoke('settings_set', { settings: state.settings });
+  } catch (error) {
+    if (!quiet) fail(error);
+  }
+}
+
+// ---------- Views ----------
+
+function show(view) {
+  state.view = view;
+  document.querySelectorAll('.rail-item').forEach((b) => {
+    if (b.dataset.view === view) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  $('view-rename').hidden = !isRename();
+  for (const page of ['checksums', 'history', 'settings']) $(`view-${page}`).hidden = view !== page;
+
+  if (isRename()) {
+    const online = view === 'movie' || view === 'series';
+    document.querySelectorAll('.online-only').forEach((n) => (n.hidden = !online));
+    $('template').value = state.settings.templates[view] || DEFAULT_TEMPLATE[view];
+    $('template').placeholder = DEFAULT_TEMPLATE[view];
+    $('query').value = state.query[view] || '';
+    $('query').placeholder = t('rename.query_ph');
+    $('source').value = view === 'movie' ? 'tmdb' : state.settings.series_source;
+    $('source').disabled = view === 'movie';
+    $('rules-panel').hidden = view !== 'general';
+    $('empty-hint').textContent = t(`empty.${view}`);
+    renderChips();
+    renderRules();
+    renderOutput();
+    refresh();
+  } else if (view === 'history') {
+    renderHistory();
+  } else if (view === 'settings') {
+    $('set-key').value = state.settings.tmdb_key || '';
+    $('set-lang').value = state.settings.language || 'de';
+    $('set-series').value = state.settings.series_source || 'tvmaze';
+    $('set-ui').value = state.settings.ui_language || '';
+  } else if (view === 'checksums') {
+    renderSums();
+  }
+}
+
+function renderChips() {
+  const box = $('chips');
+  box.replaceChildren();
+  for (const text of PLACEHOLDERS[state.view]) {
+    const chip = el('button', 'chip', text);
+    chip.type = 'button';
+    chip.addEventListener('click', () => {
+      const input = $('template');
+      const [from, to] = [input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length];
+      input.setRangeText(text, from, to, 'end');
+      input.focus();
+      input.dispatchEvent(new Event('input'));
+    });
+    box.append(chip);
+  }
+}
+
+// ---------- Files ----------
+
+async function pick(kind) {
+  try {
+    const picked = kind === 'folder' ? await dialog.open({ directory: true, multiple: true }) : await dialog.open({ multiple: true });
+    if (!picked) return;
+    addPaths(Array.isArray(picked) ? picked : [picked]);
+  } catch (error) {
+    fail(error);
+  }
+}
+
+async function addPaths(paths) {
+  if (!paths.length) return;
+  try {
+    if (state.view === 'checksums') {
+      const files = await invoke('expand', { paths, recursive: true, mode: 'general' });
+      state.sums.files = unique([...state.sums.files, ...files]);
+      state.sums.verify = null;
+      computeSums();
+      return;
+    }
+    if (!isRename()) show('general');
+    const mode = state.view;
+    const files = await invoke('expand', { paths, recursive: $('recursive').checked, mode });
+    state.files[mode] = unique([...state.files[mode], ...files]);
+    refresh();
+  } catch (error) {
+    fail(error);
+  }
+}
+
+const unique = (list) => [...new Set(list)];
+
+// ---------- Preview ----------
+
+async function refresh() {
+  if (!isRename()) return;
+  const mode = state.view;
+  const files = state.files[mode];
+  const run = ++state.previewRun;
+  $('template-error').hidden = true;
+
+  if (!files.length) {
+    state.items = [];
+    renderRows();
+    return;
+  }
+  // Show the files at once; names follow when the lookup answers.
+  if (state.items.length !== files.length || state.items.some((item, i) => item.source !== files[i])) {
+    state.items = files.map((source) => ({ source, target: null, status: 'pending', detail: '', matched: '' }));
+  }
+  $('rename-table').classList.add('loading');
+  renderRows();
+  $('summary').textContent = t('summary.loading');
+  $('go').disabled = true;
+
+  try {
+    const items = await invoke('preview', {
+      request: {
+        mode,
+        files,
+        template: $('template').value,
+        rules: mode === 'general' ? state.rules : [],
+        output: state.output,
+        source: $('source').value,
+        language: state.settings.language || 'en',
+        query: state.query[mode] || null,
+      },
+    });
+    if (run !== state.previewRun) return;
+    state.items = items;
+  } catch (error) {
+    if (run !== state.previewRun) return;
+    const message = String(error).replace(/^(template|rule): /, '');
+    $('template-error').textContent = message;
+    $('template-error').hidden = false;
+    state.items = files.map((source) => ({ source, target: null, status: 'pending', detail: '', matched: '' }));
+  }
+  $('rename-table').classList.remove('loading');
+  renderRows();
+}
+
+function shownTarget(item) {
+  const sep = item.source.includes('\\') ? '\\' : '/';
+  const home = dirName(item.source) + sep;
+  if (item.target.startsWith(home)) return item.target.slice(home.length);
+  if (state.output && item.target.startsWith(state.output + sep)) return item.target.slice(state.output.length + 1);
+  return item.target;
+}
+
+function explain(detail) {
+  const [code, rest] = detail.split(/:(.*)/s);
+  const key = `detail.${code}`;
+  return hasText(key) ? t(key, { rest: rest || '' }) : detail;
+}
+
+// Marks the words a rename adds: everything in the new name that the old name did not contain.
+function markedName(oldName, newPath) {
+  const span = el('div', 'name new');
+  const cut = Math.max(newPath.lastIndexOf('/'), newPath.lastIndexOf('\\'));
+  if (cut >= 0) span.append(el('span', 'dir', newPath.slice(0, cut + 1)));
+  const file = newPath.slice(cut + 1);
+  const dot = file.lastIndexOf('.');
+  const stem = dot > 0 ? file.slice(0, dot) : file;
+  const ext = dot > 0 ? file.slice(dot) : '';
+  const known = new Set(oldName.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  for (const part of stem.split(/([^\p{L}\p{N}]+)/u)) {
+    if (!part) continue;
+    const isWord = /[\p{L}\p{N}]/u.test(part);
+    if (isWord && !known.has(part.toLowerCase())) span.append(el('mark', '', part));
+    else span.append(part);
+  }
+  span.append(ext);
+  return span;
+}
+
+function renderRows() {
+  const has = state.items.length > 0;
+  $('rename-empty').hidden = has;
+  $('rename-table').hidden = !has;
+  const rows = $('rename-rows');
+  rows.replaceChildren();
+  for (const item of state.items) {
+    const tr = el('tr', `row-${item.status}`);
+    const oldCell = el('td');
+    oldCell.append(el('div', 'name old', baseName(item.source)));
+    tr.append(oldCell);
+
+    const newCell = el('td');
+    if (item.target && item.status !== 'no_match') {
+      newCell.append(markedName(baseName(item.source), shownTarget(item)));
+      if (item.status === 'conflict') newCell.append(el('div', 'sub', explain(item.detail)));
+      else if (item.status === 'unchanged') newCell.append(el('div', 'sub', t('status.unchanged')));
+      else if (hasText(`matched.${item.matched}`)) newCell.append(el('div', 'sub', t(`matched.${item.matched}`)));
+    } else if (item.status === 'no_match') {
+      newCell.append(el('div', 'reason', explain(item.detail)));
+      if (item.matched && !hasText(`matched.${item.matched}`)) newCell.append(el('div', 'sub', item.matched));
+    } else {
+      newCell.append(el('div', 'name new', '…'));
+    }
+    tr.append(newCell);
+
+    const xCell = el('td', 'col-x');
+    const x = el('button', 'x', '×');
+    x.title = t('col.remove');
+    x.setAttribute('aria-label', `${t('col.remove')}: ${baseName(item.source)}`);
+    x.addEventListener('click', () => {
+      state.files[state.view] = state.files[state.view].filter((f) => f !== item.source);
+      refresh();
+    });
+    xCell.append(x);
+    tr.append(xCell);
+    rows.append(tr);
+  }
+  renderSummary();
+}
+
+function counts() {
+  const c = { ok: 0, unchanged: 0, conflict: 0, no_match: 0 };
+  for (const item of state.items) if (item.status in c) c[item.status] += 1;
+  return c;
+}
+
+function readyCount() {
+  const c = counts();
+  return c.ok + ($('conflict').value === 'skip' ? 0 : c.conflict);
+}
+
+function renderSummary() {
+  const c = counts();
+  const box = $('summary');
+  box.replaceChildren();
+  const add = (key, n, cls) => {
+    if (!n) return;
+    if (box.childNodes.length) box.append(', ');
+    const span = el('span', cls);
+    const [before, after] = t(key, { n: '\u0000' }).split('\u0000');
+    span.append(before, el('b', '', String(n)), after);
+    box.append(span);
+  };
+  add('summary.ready', c.ok);
+  add('summary.unchanged', c.unchanged);
+  add('summary.conflict', c.conflict, 'warn');
+  add('summary.nomatch', c.no_match, 'warn');
+
+  const n = readyCount();
+  const action = $('action').value;
+  $('go').disabled = n === 0 || state.busy;
+  $('go').textContent = n === 0 ? t('go.none') : n === 1 ? t(`go.${action}_1`) : t(`go.${action}`, { n });
+  $('clear').hidden = !state.items.length;
+}
+
+// ---------- Rules ----------
+
+function buildRuleMenu() {
+  const menu = $('rule-add');
+  menu.replaceChildren();
+  const first = el('option', '', t('rules.add'));
+  first.value = '';
+  menu.append(first);
+  for (const type of Object.keys(RULE_DEFAULTS)) {
+    const option = el('option', '', t(`rule.${type}`));
+    option.value = type;
+    menu.append(option);
+  }
+}
+
+function renderRules() {
+  const list = $('rule-list');
+  list.replaceChildren();
+  document.querySelector('.rules-none')?.remove();
+  if (!state.rules.length) {
+    $('rules-panel').append(el('p', 'rules-none', t('rules.none')));
+    return;
+  }
+  state.rules.forEach((rule, index) => {
+    const li = el('li', 'rule');
+    li.append(el('span', 'rule-name', t(`rule.${rule.type}`)));
+    const text = (key, label) => {
+      const input = el('input');
+      input.type = 'text';
+      input.value = rule[key];
+      input.placeholder = t(label);
+      input.setAttribute('aria-label', t(label));
+      input.spellcheck = false;
+      input.addEventListener('input', () => {
+        rule[key] = input.value;
+        debounceRefresh();
+      });
+      li.append(input);
+    };
+    const number = (key, label, min) => {
+      const wrap = el('label', 'check', `${t(label)} `);
+      const input = el('input');
+      input.type = 'number';
+      input.value = rule[key];
+      input.min = min;
+      input.addEventListener('input', () => {
+        rule[key] = Math.max(min, parseInt(input.value, 10) || min);
+        debounceRefresh();
+      });
+      wrap.append(input);
+      li.append(wrap);
+    };
+    const toggle = (key, label) => {
+      const wrap = el('label', 'check');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.checked = rule[key];
+      input.addEventListener('change', () => {
+        rule[key] = input.checked;
+        refresh();
+      });
+      wrap.append(input, ` ${t(label)}`);
+      li.append(wrap);
+    };
+    const choice = (key, options) => {
+      const select = el('select');
+      for (const value of options) {
+        const option = el('option', '', t(`rule.${value}`));
+        option.value = value;
+        select.append(option);
+      }
+      select.value = rule[key];
+      select.addEventListener('change', () => {
+        rule[key] = select.value;
+        refresh();
+      });
+      li.append(select);
+    };
+
+    if (rule.type === 'replace') {
+      text('find', 'rule.find');
+      text('with', 'rule.with');
+      toggle('regex', 'rule.regex');
+      toggle('case_sensitive', 'rule.case_sensitive');
+    } else if (rule.type === 'case') {
+      choice('mode', ['lower', 'upper', 'title', 'sentence']);
+    } else if (rule.type === 'insert') {
+      text('text', 'rule.text');
+      choice('position', ['start', 'end']);
+    } else if (rule.type === 'remove') {
+      number('from', 'rule.from', 0);
+      number('count', 'rule.count', 0);
+    } else if (rule.type === 'number') {
+      number('start', 'rule.first', 0);
+      number('step', 'rule.step', 1);
+      number('pad', 'rule.pad', 1);
+      choice('position', ['start', 'end']);
+      text('separator', 'rule.separator');
+    }
+
+    const x = el('button', 'x', '×');
+    x.type = 'button';
+    x.title = t('rules.remove');
+    x.setAttribute('aria-label', t('rules.remove'));
+    x.addEventListener('click', () => {
+      state.rules.splice(index, 1);
+      renderRules();
+      refresh();
+    });
+    li.append(x);
+    list.append(li);
+  });
+}
+
+let ruleTimer;
+function debounceRefresh() {
+  clearTimeout(ruleTimer);
+  ruleTimer = setTimeout(refresh, 250);
+}
+
+// ---------- Apply ----------
+
+function renderOutput() {
+  const button = $('output');
+  button.textContent = state.output ? t('output.set', { name: baseName(state.output) }) : t('output.same');
+  button.title = state.output ? `${state.output}\n${t('output.reset')}: Shift` : '';
+}
+
+async function chooseOutput(event) {
+  if (event.shiftKey || (state.output && event.altKey)) {
+    state.output = null;
+  } else {
+    const picked = await dialog.open({ directory: true });
+    // Cancelling the dialog while a folder is set returns to "same place".
+    state.output = picked || null;
+  }
+  renderOutput();
+  refresh();
+}
+
+async function go() {
+  if (state.busy) return;
+  const action = $('action').value;
+  const mode = state.view;
+  state.busy = true;
+  renderSummary();
+  try {
+    const report = await invoke('apply', { items: state.items, action, onConflict: $('conflict').value });
+    const n = report.done.length;
+    if (action === 'move') {
+      // The list follows the files to their new names.
+      const moved = new Map(report.done.map((c) => [c.from, c.to]));
+      state.files[mode] = state.files[mode].map((f) => moved.get(f) || f);
+    }
+    if (report.failed.length || report.skipped.length) {
+      toast(t('toast.partial', { n, s: report.skipped.length, f: report.failed.length }), report.history_id, true);
+    } else if (action === 'test') {
+      toast(t('toast.test', { n }));
+    } else {
+      const key = action === 'move' ? 'toast.done' : action === 'copy' ? 'toast.done_copy' : 'toast.done_link';
+      toast(t(key, { n }), report.history_id);
+    }
+  } catch (error) {
+    fail(error);
+  }
+  state.busy = false;
+  refresh();
+}
+
+async function undo(id) {
+  try {
+    const entry = (await invoke('history_list')).find((e) => e.id === id);
+    const report = await invoke('history_undo', { id });
+    if (entry && entry.action === 'move') {
+      const back = new Map(entry.changes.map((c) => [c.to, c.from]));
+      for (const mode of MODES) state.files[mode] = state.files[mode].map((f) => back.get(f) || f);
+    }
+    if (report.failed.length) toast(t('toast.undo_failed', { n: report.restored, f: report.failed.length }), null, true);
+    else toast(t('toast.undone', { n: report.restored }));
+  } catch (error) {
+    fail(error);
+  }
+  if (state.view === 'history') renderHistory();
+  else refresh();
+}
+
+// ---------- History ----------
+
+async function renderHistory() {
+  const entries = await invoke('history_list');
+  $('history-empty').hidden = entries.length > 0;
+  const list = $('history-list');
+  list.replaceChildren();
+  for (const entry of entries) {
+    const li = el('li');
+    const details = el('details');
+    const summary = el('summary');
+    summary.append(el('span', 'when', entry.time));
+    summary.append(el('span', 'what', `${t(`action.${entry.action}`)}, ${entry.changes.length === 1 ? t('history.files_1') : t('history.files', { n: entry.changes.length })}`));
+    if (entry.undone) {
+      summary.append(el('span', 'gone', t('history.undone')));
+    } else {
+      const button = el('button', 'btn small', t('history.undo'));
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        undo(entry.id);
+      });
+      summary.append(button);
+    }
+    details.append(summary);
+    const changes = el('div', 'changes');
+    for (const change of entry.changes) {
+      const row = el('div', 'change');
+      row.append(`${baseName(change.from)}  →  `, el('b', '', baseName(change.to)));
+      row.title = `${change.from}\n${change.to}`;
+      changes.append(row);
+    }
+    details.append(changes);
+    li.append(details);
+    list.append(li);
+  }
+}
+
+// ---------- Checksums ----------
+
+async function computeSums() {
+  const { files } = state.sums;
+  if (state.sums.verify || !files.length) return renderSums();
+  state.sums.rows = files.map((path) => ({ path, hash: '', error: '', pending: true }));
+  renderSums();
+  try {
+    state.sums.rows = await invoke('checksum_compute', { files, algo: $('sum-algo').value });
+  } catch (error) {
+    fail(error);
+  }
+  renderSums();
+}
+
+function renderSums() {
+  const verify = state.sums.verify;
+  const rows = verify || state.sums.rows;
+  $('sum-empty').hidden = rows.length > 0;
+  $('sum-table').hidden = rows.length === 0;
+  $('sum-save').disabled = !!verify || state.sums.rows.length === 0;
+  $('sum-col').textContent = verify ? t('sums.expected') : $('sum-algo').selectedOptions[0].textContent;
+  const body = $('sum-rows');
+  body.replaceChildren();
+  for (const row of rows) {
+    const tr = el('tr');
+    const file = el('td');
+    file.append(el('div', 'name', baseName(row.path)));
+    tr.append(file);
+    const value = el('td');
+    if (verify) value.append(el('span', `verdict-${row.verdict}`, t(`sums.${row.verdict}`)));
+    else if (row.pending) value.append(el('span', 'sub', t('sums.computing')));
+    else if (row.error) value.append(el('span', 'verdict-missing', row.error));
+    else value.append(el('span', 'hash', row.hash));
+    tr.append(value);
+    body.append(tr);
+  }
+}
+
+async function saveSums() {
+  const algo = $('sum-algo').value;
+  try {
+    const first = state.sums.files[0];
+    const output = await dialog.save({ defaultPath: `${dirName(first)}/checksums.${algo}` });
+    if (!output) return;
+    await invoke('checksum_create', { files: state.sums.files, algo, output });
+    toast(t('toast.sum_saved', { name: baseName(output) }));
+  } catch (error) {
+    fail(error);
+  }
+}
+
+async function verifySums() {
+  try {
+    const file = await dialog.open({ filters: [{ name: 'SFV, MD5, SHA', extensions: ['sfv', 'md5', 'sha1', 'sha256'] }] });
+    if (!file) return;
+    const checks = await invoke('checksum_verify', { file });
+    state.sums.verify = checks;
+    state.sums.files = [];
+    state.sums.rows = [];
+    renderSums();
+    const ok = checks.filter((c) => c.verdict === 'ok').length;
+    toast(t('sums.verified', { ok, n: checks.length }), null, ok !== checks.length);
+  } catch (error) {
+    fail(error);
+  }
+}
+
+// ---------- Toast ----------
+
+let toastTimer;
+function toast(text, undoId, isError) {
+  clearTimeout(toastTimer);
+  const box = $('toast');
+  box.classList.toggle('error', !!isError);
+  $('toast-text').textContent = text;
+  const button = $('toast-action');
+  button.hidden = !undoId;
+  if (undoId) {
+    button.textContent = t('toast.undo');
+    button.onclick = () => {
+      box.hidden = true;
+      undo(undoId);
+    };
+  }
+  box.hidden = false;
+  toastTimer = setTimeout(() => (box.hidden = true), undoId ? 12000 : 6000);
+}
+
+function fail(error) {
+  toast(t('toast.error', { msg: String(error) }), null, true);
+}
+
+start().catch((error) => {
+  document.body.append(el('pre', 'note', String(error)));
+});

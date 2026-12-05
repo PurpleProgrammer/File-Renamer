@@ -1,0 +1,114 @@
+// Sample data for trying the interface in a browser, without the desktop app.
+// The app itself never loads this file.
+'use strict';
+
+(() => {
+  const params = new URLSearchParams(location.search);
+  const dir = '/Videos/Eingang';
+  const samples = {
+    movie: [
+      ['dune.part.two.2024.2160p.web-dl.x265.mkv', 'Dune: Part Two (2024)', 'Dune - Part Two (2024).mkv'],
+      ['dune.part.two.2024.2160p.web-dl.x265.de.srt', 'Dune: Part Two (2024)', 'Dune - Part Two (2024).de.srt'],
+      ['Das.Boot.1981.Directors.Cut.German.1080p.BluRay.mkv', 'Das Boot (1981)', 'Das Boot (1981).mkv'],
+      ['the_grand_budapest_hotel_(2014)_720p.mp4', 'Grand Budapest Hotel (2014)', 'Grand Budapest Hotel (2014).mp4'],
+      ['Heidi (2015).mkv', 'Heidi (2015)', 'Heidi (2015).mkv'],
+      ['urlaub-video-final2.mov', '', null, 'no_match'],
+      ['Parasite.2019.KOREAN.1080p.mkv', 'Parasite (2019)', 'Parasite (2019).mkv'],
+      ['parasite 2019 remux.mkv', 'Parasite (2019)', 'Parasite (2019).mkv'],
+    ],
+    series: [
+      ['Dark.S01E01.German.1080p.WEB.mkv', 'Dark S01E01', 'Dark/Staffel 01/Dark - S01E01 - Geheimnisse.mkv'],
+      ['Dark.S01E02.German.1080p.WEB.mkv', 'Dark S01E02', 'Dark/Staffel 01/Dark - S01E02 - Lügen.mkv'],
+      ['Dark.S01E03.German.1080p.WEB.mkv', 'Dark S01E03', 'Dark/Staffel 01/Dark - S01E03 - Gestern und Heute.mkv'],
+      ['dark 1x04.mkv', 'Dark S01E04', 'Dark/Staffel 01/Dark - S01E04 - Doppelleben.mkv'],
+      ['Dark.Trailer.mkv', '', null, 'no_episode_number'],
+    ],
+    music: [
+      ['01 - track.mp3', 'tags', 'Züri West/Hoover Jam/01 I schänke dr mis Härz.mp3'],
+      ['02 - track.mp3', 'tags', 'Züri West/Hoover Jam/02 Fingt ds Glück eim.mp3'],
+      ['aufnahme.flac', '', null, 'no_tags'],
+    ],
+    photo: [
+      ['IMG_4411.jpg', 'exif', '2024/2024-07-14 09.30.05 X100V.jpg'],
+      ['IMG_4412.jpg', 'exif', '2024/2024-07-14 09.31.48 X100V.jpg'],
+      ['scan.png', 'file', '2023/2023-02-01 18.02.11.png'],
+    ],
+    general: [
+      ['scan_001.pdf', '', 'Beleg 001.pdf'],
+      ['scan_002.pdf', '', 'Beleg 002.pdf'],
+      ['scan_003.pdf', '', 'Beleg 003.pdf'],
+    ],
+  };
+
+  const settings = {
+    tmdb_key: 'demo',
+    language: 'de',
+    ui_language: params.get('lang') || '',
+    series_source: 'tmdb',
+    action: 'move',
+    on_conflict: 'skip',
+    templates: { series: '{n}/Staffel {s:02}/{n} - {s00e00} - {t}' },
+  };
+  const history = [
+    {
+      id: '20261204-201500-120',
+      time: '2026-12-04 20:15:00',
+      action: 'move',
+      undone: false,
+      changes: [
+        { from: `${dir}/dark 1x04.mkv`, to: `${dir}/Dark/Staffel 01/Dark - S01E04 - Doppelleben.mkv` },
+        { from: `${dir}/dark 1x05.mkv`, to: `${dir}/Dark/Staffel 01/Dark - S01E05 - Wahrheiten.mkv` },
+      ],
+    },
+    { id: '20261201-091200-004', time: '2026-12-01 09:12:00', action: 'copy', undone: true, changes: [{ from: `${dir}/a.jpg`, to: `${dir}/2024/a.jpg` }] },
+  ];
+
+  const preview = ({ mode, files }) => {
+    const seen = new Map();
+    return files.map((source) => {
+      const row = samples[mode].find((s) => `${dir}/${s[0]}` === source) || [source, '', null, 'no_match'];
+      if (!row[2]) return { source, target: null, status: 'no_match', detail: row[3], matched: row[1] };
+      const target = `${dir}/${row[2]}`;
+      let status = target === source ? 'unchanged' : 'ok';
+      let detail = '';
+      if (seen.has(target)) {
+        status = 'conflict';
+        detail = 'duplicate_target';
+        seen.get(target).status = 'conflict';
+        seen.get(target).detail = 'duplicate_target';
+      }
+      const item = { source, target, status, detail, matched: row[1] };
+      seen.set(target, item);
+      return item;
+    });
+  };
+
+  const commands = {
+    settings_get: () => structuredClone(settings),
+    settings_set: (a) => Object.assign(settings, a.settings),
+    app_info: () => ({ version: '0.1.0', home: 'C:\\Users\\Du\\AppData\\Roaming\\File Renamer' }),
+    expand: (a) => (a.paths[0] === 'demo' ? samples[a.mode].map((s) => `${dir}/${s[0]}`) : a.paths),
+    preview: (a) => preview(a.request),
+    apply: (a) => ({
+      action: a.action,
+      done: a.items.filter((i) => i.status === 'ok').map((i) => ({ from: i.source, to: i.target })),
+      skipped: [],
+      failed: [],
+      history_id: a.action === 'test' ? null : 'demo',
+    }),
+    history_list: () => history,
+    history_undo: (a) => ({ id: a.id, restored: 2, failed: [] }),
+    checksum_compute: (a) => a.files.map((path, i) => ({ path, hash: (0x9e3779b9 * (i + 7)).toString(16).padStart(8, '0').repeat(a.algo === 'sfv' ? 1 : 8).slice(0, a.algo === 'sfv' ? 8 : 64), error: '' })),
+    checksum_create: () => [],
+    checksum_verify: () => samples.movie.slice(0, 4).map((s, i) => ({ path: `${dir}/${s[0]}`, expected: '', actual: '', verdict: i === 2 ? 'mismatch' : 'ok' })),
+  };
+
+  window.MOCK = {
+    invoke: async (name, args) => {
+      await new Promise((r) => setTimeout(r, 60));
+      return commands[name](args || {});
+    },
+    dialog: { open: async () => ['demo'], save: async () => `${dir}/checksums.sha256` },
+    autoload: params.has('empty') ? null : ['demo'],
+  };
+})();

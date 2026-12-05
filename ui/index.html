@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>File Renamer</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <nav class="rail" aria-label="Bereiche">
+      <div class="brand">
+        <img src="icon.svg" alt="" width="28" height="28">
+        <span>File Renamer</span>
+      </div>
+      <div class="rail-group" role="tablist">
+        <button class="rail-item" data-view="movie" data-i18n="nav.movie"></button>
+        <button class="rail-item" data-view="series" data-i18n="nav.series"></button>
+        <button class="rail-item" data-view="music" data-i18n="nav.music"></button>
+        <button class="rail-item" data-view="photo" data-i18n="nav.photo"></button>
+        <button class="rail-item" data-view="general" data-i18n="nav.general"></button>
+      </div>
+      <div class="rail-group rail-tools">
+        <button class="rail-item" data-view="checksums" data-i18n="nav.checksums"></button>
+        <button class="rail-item" data-view="history" data-i18n="nav.history"></button>
+        <button class="rail-item" data-view="settings" data-i18n="nav.settings"></button>
+      </div>
+      <div class="rail-foot" id="version"></div>
+    </nav>
+
+    <main class="stage">
+      <!-- Rename: one layout for all five kinds of files -->
+      <section class="view" id="view-rename" hidden>
+        <header class="controls">
+          <div class="field grow">
+            <label for="template" data-i18n="rename.template"></label>
+            <input id="template" type="text" spellcheck="false" autocomplete="off">
+            <div class="chips" id="chips" aria-label="Platzhalter"></div>
+            <p class="field-error" id="template-error" hidden></p>
+          </div>
+          <div class="field online-only">
+            <label for="source" data-i18n="rename.source"></label>
+            <select id="source">
+              <option value="tmdb">TMDb</option>
+              <option value="tvmaze">TVmaze</option>
+            </select>
+          </div>
+          <div class="field online-only">
+            <label for="query" data-i18n="rename.query"></label>
+            <input id="query" type="text" spellcheck="false" autocomplete="off">
+          </div>
+        </header>
+
+        <div class="rules" id="rules-panel" hidden>
+          <div class="rules-head">
+            <h2 data-i18n="rules.title"></h2>
+            <select id="rule-add" aria-label="Regel hinzufügen"></select>
+          </div>
+          <ol class="rule-list" id="rule-list"></ol>
+        </div>
+
+        <div class="table-wrap" id="drop-rename">
+          <div class="empty" id="rename-empty">
+            <p class="empty-title" data-i18n="empty.title"></p>
+            <p class="empty-hint" id="empty-hint"></p>
+            <div class="empty-actions">
+              <button class="btn" data-pick="files" data-i18n="pick.files"></button>
+              <button class="btn" data-pick="folder" data-i18n="pick.folder"></button>
+            </div>
+          </div>
+          <table class="names" id="rename-table" hidden>
+            <thead>
+              <tr>
+                <th data-i18n="col.current"></th>
+                <th data-i18n="col.new"></th>
+                <th class="col-x"><span class="sr" data-i18n="col.remove"></span></th>
+              </tr>
+            </thead>
+            <tbody id="rename-rows"></tbody>
+          </table>
+        </div>
+
+        <footer class="actionbar">
+          <div class="summary" id="summary" aria-live="polite"></div>
+          <div class="bar-tools">
+            <button class="btn quiet" data-pick="files" data-i18n="pick.add"></button>
+            <button class="btn quiet" id="clear" data-i18n="pick.clear"></button>
+            <label class="check"><input type="checkbox" id="recursive" checked> <span data-i18n="pick.recursive"></span></label>
+          </div>
+          <div class="bar-go">
+            <button class="btn quiet" id="output" title=""></button>
+            <select id="action" aria-label="Aktion">
+              <option value="move" data-i18n="action.move"></option>
+              <option value="copy" data-i18n="action.copy"></option>
+              <option value="hardlink" data-i18n="action.hardlink"></option>
+              <option value="symlink" data-i18n="action.symlink"></option>
+              <option value="test" data-i18n="action.test"></option>
+            </select>
+            <select id="conflict" aria-label="Bei belegtem Namen">
+              <option value="skip" data-i18n="conflict.skip"></option>
+              <option value="index" data-i18n="conflict.index"></option>
+              <option value="overwrite" data-i18n="conflict.overwrite"></option>
+            </select>
+            <button class="btn primary" id="go" disabled></button>
+          </div>
+        </footer>
+      </section>
+
+      <section class="view page" id="view-checksums" hidden>
+        <header class="page-head">
+          <h1 data-i18n="sums.title"></h1>
+          <p data-i18n="sums.lead"></p>
+        </header>
+        <div class="toolbar">
+          <button class="btn" id="sum-files" data-i18n="pick.files"></button>
+          <button class="btn" id="sum-folder" data-i18n="pick.folder"></button>
+          <select id="sum-algo" aria-label="Verfahren">
+            <option value="sfv">SFV (CRC32)</option>
+            <option value="md5">MD5</option>
+            <option value="sha1">SHA-1</option>
+            <option value="sha256" selected>SHA-256</option>
+          </select>
+          <button class="btn primary" id="sum-save" data-i18n="sums.save" disabled></button>
+          <span class="spacer"></span>
+          <button class="btn" id="sum-verify" data-i18n="sums.verify"></button>
+        </div>
+        <div class="table-wrap" id="drop-sums">
+          <p class="note" id="sum-empty" data-i18n="sums.empty"></p>
+          <table class="names" id="sum-table" hidden>
+            <thead><tr><th data-i18n="col.file"></th><th id="sum-col"></th></tr></thead>
+            <tbody id="sum-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="view page" id="view-history" hidden>
+        <header class="page-head">
+          <h1 data-i18n="history.title"></h1>
+          <p data-i18n="history.lead"></p>
+        </header>
+        <div class="table-wrap">
+          <p class="note" id="history-empty" data-i18n="history.empty"></p>
+          <ul class="history" id="history-list"></ul>
+        </div>
+      </section>
+
+      <section class="view page" id="view-settings" hidden>
+        <header class="page-head">
+          <h1 data-i18n="settings.title"></h1>
+        </header>
+        <form class="form" id="settings-form">
+          <div class="field">
+            <label for="set-key" data-i18n="settings.key"></label>
+            <input id="set-key" type="password" spellcheck="false" autocomplete="off">
+            <p class="help" data-i18n="settings.key_help"></p>
+          </div>
+          <div class="field">
+            <label for="set-lang" data-i18n="settings.lang"></label>
+            <select id="set-lang">
+              <option value="de">Deutsch</option>
+              <option value="en">English</option>
+              <option value="fr">Français</option>
+              <option value="it">Italiano</option>
+              <option value="es">Español</option>
+            </select>
+            <p class="help" data-i18n="settings.lang_help"></p>
+          </div>
+          <div class="field">
+            <label for="set-series" data-i18n="settings.series"></label>
+            <select id="set-series">
+              <option value="tvmaze" data-i18n="settings.series_tvmaze"></option>
+              <option value="tmdb" data-i18n="settings.series_tmdb"></option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="set-ui" data-i18n="settings.ui"></label>
+            <select id="set-ui">
+              <option value="" data-i18n="settings.ui_system"></option>
+              <option value="de">Deutsch</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+          <div class="form-foot">
+            <button class="btn primary" type="submit" data-i18n="settings.save"></button>
+            <span class="note" id="settings-home"></span>
+          </div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden>
+    <span id="toast-text"></span>
+    <button class="btn small" id="toast-action" hidden></button>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
