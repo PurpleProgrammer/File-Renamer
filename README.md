@@ -26,6 +26,8 @@ Dazu in allen Bereichen:
 - Titel, Staffel und Jahr aus dem Ordnernamen, wenn sie im Dateinamen fehlen (`Inception (2010)/movie.mkv`, `Dark/Staffel 2/E05.mkv`)
 - Serien ohne `S01E02` im Namen: laufende Nummer (`One Piece - 1071`), Staffel und Folge zusammengeschrieben (`Game of Thrones - 301`) oder Sendedatum (`The.Daily.Show.2024.03.14`)
 - Serien werden auch über ihre anderen Titel gefunden (`Haus des Geldes` ist «La Casa de Papel»)
+- Auswahl zwischen mehreren Treffern: Unter jedem neuen Namen steht, was gefunden wurde. Ein Klick darauf zeigt die anderen Treffer und sucht auf Wunsch nach einem anderen Titel. Die Wahl gilt für alle Dateien mit demselben Titel.
+- Unsichere Treffer werden erst nach deiner Bestätigung umbenannt, zum Beispiel `Dune.mkv` ohne Jahr (1984 oder 2021) oder «One Piece» (Anime oder Realserie)
 
 ## Namensvorlagen
 
@@ -65,6 +67,12 @@ file-renamer rename "D:\Musik" --mode music --recursive --format "{albumartist}/
 ```bash
 file-renamer rename "D:\Scans" --replace "scan_=Beleg " --number
 ```
+
+```bash
+file-renamer rename "D:\Filme\Dune.mkv" --mode movie --id 841
+```
+
+Bei einem unsicheren Treffer nennt die Vorschau die Möglichkeiten mit ihrer Nummer. `--id` legt den Treffer fest, `--accept-unsure` nimmt jeweils den ersten.
 
 ```bash
 file-renamer undo
@@ -123,7 +131,6 @@ Die Installer liegen danach unter `target/release/bundle`. Auf GitHub baut der W
 - Episodenlisten ansehen und exportieren
 - Untertitel suchen und herunterladen
 - Archive entpacken, Medieninformationen anzeigen
-- Auswahl zwischen mehreren Treffern pro Datei
 - Anime (AniDB), Musik-Erkennung ohne Tags
 - Einträge im Explorer-Kontextmenü
 
