@@ -26,7 +26,7 @@ impl Mode {
     pub fn default_template(self) -> &'static str {
         match self {
             Mode::Movie => "{n}[ ({y})]",
-            Mode::Series => "{n} - {s00e00}[ - {t}]",
+            Mode::Series => "{n} - {S00E00}[ - {t}]",
             Mode::Music => "{artist} - {title}",
             Mode::Photo => "{date:%Y-%m-%d %H.%M.%S}",
             Mode::General => "{fn}",
@@ -483,7 +483,9 @@ fn lookup_series(req: &Request, http: &dyn Http, works: &mut [Work]) {
                         format!("{season}x{number:02}"),
                     )
                 };
-                v.insert("s00e00".into(), Value::text(code.clone()));
+                // The placeholder is written the way the result should look.
+                v.insert("S00E00".into(), Value::text(code.clone()));
+                v.insert("s00e00".into(), Value::text(code.to_lowercase()));
                 v.insert("sxe".into(), Value::text(cross));
                 let titles: Vec<&str> = hits
                     .iter()
@@ -599,7 +601,7 @@ mod tests {
         ]);
         let mut req = request(Mode::Series, vec![a, b, c]);
         req.source = Source::Tvmaze;
-        req.template = Some("{n}/Staffel {s:02}/{n} - {s00e00} - {t}".into());
+        req.template = Some("{n}/Staffel {s:02}/{n} - {S00E00} - {t}".into());
         req.output = Some(dir.path().join("out"));
         let items = preview(&req, &http).unwrap();
         assert_eq!(
@@ -857,5 +859,37 @@ mod tests {
         );
         // Without a year in the name, a contained title is too little.
         assert_eq!(items[2].detail, "no_match");
+    }
+
+    #[test]
+    fn season_and_episode_code_in_upper_or_lower_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = touch(dir.path(), "Friends.S01E01-E02.mkv");
+        let http = FakeHttp::new(vec![
+            (
+                "/search/shows",
+                json!([{"show": {"id": 3, "name": "Friends", "premiered": "1994-09-22"}}]),
+            ),
+            (
+                "/shows/3/episodes",
+                json!([
+                    {"season": 1, "number": 1, "name": "One"},
+                    {"season": 1, "number": 2, "name": "Two"}
+                ]),
+            ),
+        ]);
+        let mut req = request(Mode::Series, vec![a]);
+        req.source = Source::Tvmaze;
+        let name = |req: &Request| {
+            let items = preview(req, &http).unwrap();
+            let target = items[0].target.clone().unwrap();
+            target.file_name().unwrap().to_str().unwrap().to_string()
+        };
+        // The default keeps the usual upper case.
+        assert_eq!(name(&req), "Friends - S01E01-E02 - One & Two.mkv");
+        req.template = Some("{n} - {s00e00}".into());
+        assert_eq!(name(&req), "Friends - s01e01-e02.mkv");
+        req.template = Some("{n} - {S00E00}".into());
+        assert_eq!(name(&req), "Friends - S01E01-E02.mkv");
     }
 }
