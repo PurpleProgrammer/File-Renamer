@@ -102,7 +102,24 @@ pub struct Series {
     pub id: u64,
     pub name: String,
     pub year: Option<i32>,
+    /// Another name of the series that fits the search better than `name`:
+    /// "Haus des Geldes" for "La Casa de Papel".
+    #[serde(default)]
+    pub aka: Option<String>,
 }
+
+impl Series {
+    /// How well the series fits a title, by its name or its other name.
+    pub fn likeness(&self, title: &str) -> f64 {
+        let aka = self.aka.as_deref().map_or(0.0, |a| similarity(a, title));
+        similarity(&self.name, title).max(aka)
+    }
+}
+
+/// A name that fits this well needs no second opinion.
+const CLEAR_MATCH: f64 = 0.8;
+/// How many uncertain results are checked for other names.
+const AKA_CHECKS: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Episode {
@@ -184,10 +201,12 @@ impl Lookup<'_> {
                 results(&json)
                     .iter()
                     .filter_map(|s| {
+                        let original = str_of(s, "original_name");
                         Some(Series {
                             id: s.get("id")?.as_u64()?,
                             name: s.get("name")?.as_str()?.to_string(),
                             year: year_of(s.get("first_air_date")),
+                            aka: (!original.is_empty()).then_some(original),
                         })
                     })
                     .collect()
@@ -205,15 +224,61 @@ impl Lookup<'_> {
                             id: s.get("id")?.as_u64()?,
                             name: s.get("name")?.as_str()?.to_string(),
                             year: year_of(s.get("premiered")),
+                            aka: None,
                         })
                     })
                     .collect()
             }
         };
-        rank(&mut list, title, year, |s| {
-            (similarity(&s.name, title), s.year)
-        });
+        if self.source == Source::Tvmaze {
+            // TVmaze finds series by their other names too but returns only the
+            // main one. Where that does not fit, look the other names up.
+            for series in list
+                .iter_mut()
+                .filter(|s| similarity(&s.name, title) < CLEAR_MATCH)
+                .take(AKA_CHECKS)
+            {
+                series.aka = self.best_aka(series.id, title);
+            }
+        }
+        rank(&mut list, title, year, |s| (s.likeness(title), s.year));
         Ok(list)
+    }
+
+    /// The other name of a TVmaze series that fits the title best.
+    fn best_aka(&self, series_id: u64, title: &str) -> Option<String> {
+        let json = self
+            .http
+            .get(&format!("{TVMAZE}/shows/{series_id}/akas"), None)
+            .ok()?;
+        json.as_array()?
+            .iter()
+            .filter_map(|a| a.get("name")?.as_str())
+            .max_by(|a, b| {
+                similarity(a, title)
+                    .partial_cmp(&similarity(b, title))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(String::from)
+    }
+
+    /// Every episode of the series, for names that give no season.
+    pub fn all_episodes(&self, series_id: u64) -> Result<Vec<Episode>, Error> {
+        match self.source {
+            Source::Tvmaze => self.episodes(series_id, &[]),
+            Source::Tmdb => {
+                let json = self.tmdb(&format!("/tv/{series_id}"), &[])?;
+                let seasons: Vec<u32> = json
+                    .get("seasons")
+                    .and_then(Json::as_array)
+                    .map(|a| a.as_slice())
+                    .unwrap_or(&[])
+                    .iter()
+                    .filter_map(|s| Some(s.get("season_number")?.as_u64()? as u32))
+                    .collect();
+                self.episodes(series_id, &seasons)
+            }
+        }
     }
 
     /// Episodes of the given seasons. TVmaze always returns the whole series.

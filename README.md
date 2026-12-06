@@ -22,8 +22,10 @@ Dazu in allen Bereichen:
 - Zielordner und Unterordner über die Vorlage (`/` beginnt einen Ordner)
 - Erkennung belegter und doppelter Namen: überspringen, nummerieren oder ersetzen
 - Verlauf mit Rückgängig, auch nach einem Neustart
-- Untertitel behalten ihr Sprachkürzel (`Film.de.srt`)
+- Untertitel behalten Sprache und Art (`Film.de.srt`, `Film.de.forced.srt`)
 - Titel, Staffel und Jahr aus dem Ordnernamen, wenn sie im Dateinamen fehlen (`Inception (2010)/movie.mkv`, `Dark/Staffel 2/E05.mkv`)
+- Serien ohne `S01E02` im Namen: laufende Nummer (`One Piece - 1071`), Staffel und Folge zusammengeschrieben (`Game of Thrones - 301`) oder Sendedatum (`The.Daily.Show.2024.03.14`)
+- Serien werden auch über ihre anderen Titel gefunden (`Haus des Geldes` ist «La Casa de Papel»)
 
 ## Namensvorlagen
 
