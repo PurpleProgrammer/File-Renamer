@@ -29,6 +29,11 @@ const state = {
   view: 'movie',
   files: { movie: [], series: [], music: [], photo: [], general: [] },
   items: [],
+  // Films or series the files were matched to, and what the user chose instead.
+  groups: [],
+  picks: { movie: {}, series: {} },
+  // The row whose list of matches is open: { key, source, focus }.
+  chooser: null,
   rules: [],
   output: null,
   query: { movie: '', series: '' },
@@ -122,6 +127,9 @@ function bind() {
       state.settings.series_source = $('source').value;
       saveSettings(true);
     }
+    // Ids belong to one source.
+    if (state.picks[state.view]) state.picks[state.view] = {};
+    state.chooser = null;
     refresh();
   });
   $('clear').addEventListener('click', () => {
@@ -277,12 +285,14 @@ async function refresh() {
 
   if (!files.length) {
     state.items = [];
+    state.groups = [];
     renderRows();
     return;
   }
   // Show the files at once; names follow when the lookup answers.
   if (state.items.length !== files.length || state.items.some((item, i) => item.source !== files[i])) {
-    state.items = files.map((source) => ({ source, target: null, status: 'pending', detail: '', matched: '' }));
+    state.items = files.map((source) => ({ source, target: null, status: 'pending', detail: '', matched: '', group: '' }));
+    state.groups = [];
   }
   $('rename-table').classList.add('loading');
   renderRows();
@@ -290,7 +300,7 @@ async function refresh() {
   $('go').disabled = true;
 
   try {
-    const items = await invoke('preview', {
+    const plan = await invoke('preview', {
       request: {
         mode,
         files,
@@ -300,16 +310,19 @@ async function refresh() {
         source: $('source').value,
         language: state.settings.language || 'en',
         query: state.query[mode] || null,
+        picks: state.picks[mode] || {},
       },
     });
     if (run !== state.previewRun) return;
-    state.items = items;
+    state.items = plan.items;
+    state.groups = plan.groups;
   } catch (error) {
     if (run !== state.previewRun) return;
     const message = String(error).replace(/^(template|rule): /, '');
     $('template-error').textContent = message;
     $('template-error').hidden = false;
-    state.items = files.map((source) => ({ source, target: null, status: 'pending', detail: '', matched: '' }));
+    state.items = files.map((source) => ({ source, target: null, status: 'pending', detail: '', matched: '', group: '' }));
+    state.groups = [];
   }
   $('rename-table').classList.remove('loading');
   renderRows();
@@ -349,6 +362,117 @@ function markedName(oldName, newPath) {
   return span;
 }
 
+// ---------- Matches ----------
+
+const NO_MATCH_WITH_CHOICE = ['no_match', 'no_episode', 'not_found'];
+
+function choiceName(choice) {
+  return choice.year ? `${choice.title} (${choice.year})` : choice.title;
+}
+
+// The line under a new name that says what the file was matched to and opens the list of matches.
+function matchLine(item) {
+  const group = item.group && state.groups.find((g) => g.key === item.group);
+  if (!group) return null;
+  if (item.status === 'no_match' && !NO_MATCH_WITH_CHOICE.includes(item.detail)) return null;
+  if (item.status === 'pending') return null;
+
+  const chosen = group.choices.find((c) => c.id === group.chosen);
+  const others = group.choices.length - (chosen ? 1 : 0);
+  let label;
+  if (item.status === 'no_match' || !chosen) label = t(group.choices.length ? 'match.choose' : 'match.search');
+  else if (item.status === 'unsure') label = t('match.unsure', { name: choiceName(chosen) });
+  else if (others === 0) label = t('match.only', { name: choiceName(chosen) });
+  else label = t(others === 1 ? 'match.more_1' : 'match.more', { name: choiceName(chosen), n: others });
+
+  const open = state.chooser?.key === group.key && state.chooser.source === item.source;
+  const wrap = el('div', 'match');
+  const toggle = el('button', 'match-toggle', label);
+  toggle.type = 'button';
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.addEventListener('click', () => {
+    state.chooser = open ? null : { key: group.key, source: item.source, focus: false };
+    renderRows();
+  });
+  wrap.append(toggle);
+  if (open) wrap.append(chooser(group));
+  return wrap;
+}
+
+// The list of matches for one title, with a search for another title. A choice applies to every file of the group.
+function chooser(group) {
+  const mode = state.view;
+  const picked = state.picks[mode][group.key];
+  const form = el('form', 'chooser');
+
+  const search = el('div', 'chooser-search');
+  const input = el('input');
+  input.type = 'text';
+  input.value = group.title;
+  input.spellcheck = false;
+  input.setAttribute('aria-label', t('chooser.title'));
+  const find = el('button', 'btn small', t('chooser.search'));
+  find.type = 'button';
+  search.append(input, find);
+  form.append(search);
+
+  const list = el('div', 'chooser-list');
+  list.setAttribute('role', 'radiogroup');
+  group.choices.forEach((choice, index) => {
+    const label = el('label', 'choice');
+    const radio = el('input');
+    radio.type = 'radio';
+    radio.name = 'choice';
+    radio.value = String(choice.id);
+    radio.checked = group.chosen === null ? index === 0 : choice.id === group.chosen;
+    label.append(radio, el('span', '', choiceName(choice)));
+    const more = [choice.other, choice.note].filter(Boolean).join(' · ');
+    if (more) label.append(el('span', 'dim', more));
+    list.append(label);
+  });
+  if (!group.choices.length) list.append(el('p', 'chooser-none', t('chooser.none')));
+  form.append(list);
+
+  const foot = el('div', 'chooser-foot');
+  const n = state.items.filter((i) => i.group === group.key).length;
+  foot.append(el('span', '', n === 1 ? t('chooser.files_1') : t('chooser.files', { n })));
+  if (picked) {
+    const reset = el('button', 'btn small quiet', t('chooser.reset'));
+    reset.type = 'button';
+    reset.addEventListener('click', () => {
+      delete state.picks[mode][group.key];
+      state.chooser = null;
+      refresh();
+    });
+    foot.append(reset);
+  }
+  const apply = el('button', 'btn small primary', t('chooser.apply'));
+  apply.type = 'submit';
+  apply.disabled = !group.choices.length;
+  foot.append(apply);
+  form.append(foot);
+
+  const searchAgain = () => {
+    const query = input.value.trim();
+    if (!query) return;
+    state.picks[mode][group.key] = { id: null, query };
+    state.chooser.focus = true;
+    refresh();
+  };
+  find.addEventListener('click', searchAgain);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    // Enter in the search field searches; otherwise the marked match is taken.
+    if (document.activeElement === input && input.value.trim() !== group.title) return searchAgain();
+    const checked = form.querySelector('input[name="choice"]:checked');
+    if (!checked) return;
+    state.picks[mode][group.key] = { id: Number(checked.value), query: picked?.query || null };
+    state.chooser = null;
+    refresh();
+  });
+  return form;
+}
+
 function renderRows() {
   const has = state.items.length > 0;
   $('rename-empty').hidden = has;
@@ -373,6 +497,8 @@ function renderRows() {
     } else {
       newCell.append(el('div', 'name new', '…'));
     }
+    const match = matchLine(item);
+    if (match) newCell.append(match);
     tr.append(newCell);
 
     const xCell = el('td', 'col-x');
@@ -387,11 +513,18 @@ function renderRows() {
     tr.append(xCell);
     rows.append(tr);
   }
+  if (state.chooser?.focus) {
+    const input = rows.querySelector('.chooser input[type="text"]');
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }
   renderSummary();
 }
 
 function counts() {
-  const c = { ok: 0, unchanged: 0, conflict: 0, no_match: 0 };
+  const c = { ok: 0, unchanged: 0, conflict: 0, no_match: 0, unsure: 0 };
   for (const item of state.items) if (item.status in c) c[item.status] += 1;
   return c;
 }
@@ -415,6 +548,7 @@ function renderSummary() {
   };
   add('summary.ready', c.ok);
   add('summary.unchanged', c.unchanged);
+  add('summary.unsure', c.unsure, 'warn');
   add('summary.conflict', c.conflict, 'warn');
   add('summary.nomatch', c.no_match, 'warn');
 

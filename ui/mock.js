@@ -12,6 +12,8 @@
       ['Das.Boot.1981.Directors.Cut.German.1080p.BluRay.mkv', 'Das Boot (1981)', 'Das Boot (1981).mkv'],
       ['the_grand_budapest_hotel_(2014)_720p.mp4', 'Grand Budapest Hotel (2014)', 'Grand Budapest Hotel (2014).mp4'],
       ['Heidi (2015).mkv', 'Heidi (2015)', 'Heidi (2015).mkv'],
+      ['Dune.mkv', 'Dune (2021)', 'Dune (2021).mkv'],
+      ['Dune.de.srt', 'Dune (2021)', 'Dune (2021).de.srt'],
       ['urlaub-video-final2.mov', '', null, 'no_match'],
       ['Parasite.2019.KOREAN.1080p.mkv', 'Parasite (2019)', 'Parasite (2019).mkv'],
       ['parasite 2019 remux.mkv', 'Parasite (2019)', 'Parasite (2019).mkv'],
@@ -63,24 +65,47 @@
     { id: '20261201-091200-004', time: '2026-12-01 09:12:00', action: 'copy', undone: true, changes: [{ from: `${dir}/a.jpg`, to: `${dir}/2024/a.jpg` }] },
   ];
 
-  const preview = ({ mode, files }) => {
+  // "Dune" without a year: several films fit, so the match waits for a choice.
+  const dunes = [
+    { id: 438631, title: 'Dune', year: 2021, other: '', note: '' },
+    { id: 841, title: 'Der Wüstenplanet', year: 1984, other: 'Dune', note: '' },
+    { id: 693134, title: 'Dune: Part Two', year: 2024, other: '', note: '' },
+  ];
+  const online = (mode) => mode === 'movie' || mode === 'series';
+  const keyOf = (row) => (row[0].startsWith('Dune.') ? 'dune' : row[1].replace(/ S\d+E\d+$/, '').toLowerCase() || row[0].toLowerCase());
+
+  const preview = ({ mode, files, picks = {} }) => {
     const seen = new Map();
-    return files.map((source) => {
+    const groups = new Map();
+    const items = files.map((source) => {
       const row = samples[mode].find((s) => `${dir}/${s[0]}` === source) || [source, '', null, 'no_match'];
-      if (!row[2]) return { source, target: null, status: 'no_match', detail: row[3], matched: row[1] };
-      const target = `${dir}/${row[2]}`;
-      let status = target === source ? 'unchanged' : 'ok';
-      let detail = '';
+      const group = online(mode) ? keyOf(row) : '';
+      const pick = picks[group];
+      if (group && !groups.has(group)) {
+        const dune = group === 'dune';
+        const title = pick?.query || (dune ? 'Dune' : row[1].replace(/ (S\d+E\d+|\(\d+\))$/, ''));
+        const year = Number(/\((\d+)\)$/.exec(row[1])?.[1]) || null;
+        const choices = dune ? dunes : row[2] ? [{ id: 1, title, year, other: '', note: '' }] : [];
+        groups.set(group, { key: group, title, choices, chosen: pick?.id || choices[0]?.id || null, unsure: dune && !pick?.id });
+      }
+      if (!row[2]) return { source, target: null, status: 'no_match', detail: row[3], matched: row[1], group };
+      const found = groups.get(group);
+      const chosen = found?.choices.find((c) => c.id === found.chosen);
+      const name = chosen && group === 'dune' ? row[2].replace('Dune (2021)', `${chosen.title.replace(':', ' -')} (${chosen.year})`) : row[2];
+      const target = `${dir}/${name}`;
+      let status = target === source ? 'unchanged' : found?.unsure ? 'unsure' : 'ok';
+      let detail = status === 'unsure' ? 'unsure' : '';
       if (seen.has(target)) {
         status = 'conflict';
         detail = 'duplicate_target';
         seen.get(target).status = 'conflict';
         seen.get(target).detail = 'duplicate_target';
       }
-      const item = { source, target, status, detail, matched: row[1] };
+      const item = { source, target, status, detail, matched: row[1], group };
       seen.set(target, item);
       return item;
     });
+    return { items, groups: [...groups.values()] };
   };
 
   const commands = {
