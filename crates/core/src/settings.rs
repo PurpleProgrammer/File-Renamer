@@ -2,6 +2,7 @@
 
 use crate::history::{home, Action, OnConflict};
 use crate::provider::Source;
+use crate::watch::Watch;
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -23,6 +24,8 @@ pub struct Settings {
     pub last_view: String,
     /// Template per mode (`movie`, `series`, `music`, `photo`, `general`).
     pub templates: BTreeMap<String, String>,
+    /// Folders whose new files are renamed without being asked for.
+    pub watches: Vec<Watch>,
 }
 
 impl Default for Settings {
@@ -36,6 +39,7 @@ impl Default for Settings {
             on_conflict: OnConflict::Skip,
             last_view: String::new(),
             templates: BTreeMap::new(),
+            watches: Vec::new(),
         }
     }
 }
