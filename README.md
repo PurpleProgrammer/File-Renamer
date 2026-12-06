@@ -38,12 +38,12 @@ Dazu in allen Bereichen:
 Werte je Bereich:
 
 - Filme: `n` Titel, `y` Jahr, `original` Originaltitel
-- Serien: `n` Serie, `s` Staffel, `e` Folge, `t` Folgentitel, `s00e00`, `sxe`, `y`, `airdate`
+- Serien: `n` Serie, `s` Staffel, `e` Folge, `t` Folgentitel, `S00E00` (ergibt `S01E03`) oder `s00e00` (ergibt `s01e03`), `sxe`, `y`, `airdate`
 - Musik: `artist`, `albumartist`, `album`, `title`, `track`, `disc`, `year`, `genre`
 - Fotos: `date`, `camera`, `make`
 - Überall: `fn` bisheriger Name, `ext`, `folder`, `i` laufende Nummer, `modified` Änderungsdatum
 
-Beispiele: `{n} ({y})`, `{n}/Staffel {s:02}/{n} - {s00e00} - {t}`, `{albumartist}/{album}/{track:02} {title}`, `{date:%Y}/{date:%Y-%m-%d %H.%M.%S}`.
+Beispiele: `{n} ({y})`, `{n}/Staffel {s:02}/{n} - {S00E00} - {t}`, `{albumartist}/{album}/{track:02} {title}`, `{date:%Y}/{date:%Y-%m-%d %H.%M.%S}`.
 
 ## Kommandozeile
 
@@ -52,7 +52,7 @@ file-renamer rename "D:\Filme" --mode movie --action test
 ```
 
 ```bash
-file-renamer rename "D:\Serien\Dark" --mode series --format "{n}/Staffel {s:02}/{n} - {s00e00} - {t}"
+file-renamer rename "D:\Serien\Dark" --mode series --format "{n}/Staffel {s:02}/{n} - {S00E00} - {t}"
 ```
 
 ```bash
@@ -80,6 +80,14 @@ file-renamer config set tmdb-key DEIN_SCHLUESSEL
 ## TMDb-Schlüssel
 
 Für Filme braucht File Renamer deinen eigenen Schlüssel: Konto auf themoviedb.org anlegen, dann Einstellungen, API. Der Schlüssel wird nur lokal in den Einstellungen gespeichert. Dieses Produkt nutzt die TMDb-API, ist aber nicht von TMDb unterstützt oder zertifiziert.
+
+## Portable Version
+
+Für Windows gibt es neben den Installern ein ZIP (`File.Renamer_…_x64-portable.zip`). Entpacken, `File Renamer.exe` starten, fertig; installiert wird nichts. Im Ordner liegt auch das Kommandozeilenwerkzeug `file-renamer.exe`.
+
+Die Datei `portable.txt` neben dem Programm schaltet den portablen Betrieb ein: Einstellungen, Verlauf und die Daten der Oberfläche liegen dann im Unterordner `data`. Der Ordner muss deshalb beschreibbar sein, also nicht unter `C:\Program Files` liegen. Voraussetzung ist die WebView2-Laufzeit von Microsoft, die bei Windows 11 und aktuellem Windows 10 dabei ist.
+
+Unter Linux läuft das AppImage ohne Installation, unter macOS die App aus dem `.app.tar.gz`.
 
 ## Selbst bauen
 
