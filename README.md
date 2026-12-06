@@ -37,6 +37,7 @@ Dazu in allen Bereichen:
 | `{s:02}` | Zahl mit führenden Nullen |
 | `{date:%Y-%m-%d}` | Datum formatieren |
 | `{n\|upper}` | Filter: `upper`, `lower`, `title`, `trim`, `ascii`, `dots`, `underscores`, `replace(a,b)`, `first(n)`, `pad(n)` |
+| `{n\|replace(:,)}` | Doppelpunkt weglassen: «Mission Impossible» statt «Mission - Impossible» |
 | `[ ({y})]` | Gruppe entfällt, wenn ein Wert darin fehlt |
 | `/` | neuer Ordner |
 
