@@ -38,12 +38,12 @@ Dazu in allen Bereichen:
 Werte je Bereich:
 
 - Filme: `n` Titel, `y` Jahr, `original` Originaltitel
-- Serien: `n` Serie, `s` Staffel, `e` Folge, `t` Folgentitel, `s00e00`, `sxe`, `y`, `airdate`
+- Serien: `n` Serie, `s` Staffel, `e` Folge, `t` Folgentitel, `S00E00` (ergibt `S01E03`) oder `s00e00` (ergibt `s01e03`), `sxe`, `y`, `airdate`
 - Musik: `artist`, `albumartist`, `album`, `title`, `track`, `disc`, `year`, `genre`
 - Fotos: `date`, `camera`, `make`
 - Überall: `fn` bisheriger Name, `ext`, `folder`, `i` laufende Nummer, `modified` Änderungsdatum
 
-Beispiele: `{n} ({y})`, `{n}/Staffel {s:02}/{n} - {s00e00} - {t}`, `{albumartist}/{album}/{track:02} {title}`, `{date:%Y}/{date:%Y-%m-%d %H.%M.%S}`.
+Beispiele: `{n} ({y})`, `{n}/Staffel {s:02}/{n} - {S00E00} - {t}`, `{albumartist}/{album}/{track:02} {title}`, `{date:%Y}/{date:%Y-%m-%d %H.%M.%S}`.
 
 ## Kommandozeile
 
@@ -52,7 +52,7 @@ file-renamer rename "D:\Filme" --mode movie --action test
 ```
 
 ```bash
-file-renamer rename "D:\Serien\Dark" --mode series --format "{n}/Staffel {s:02}/{n} - {s00e00} - {t}"
+file-renamer rename "D:\Serien\Dark" --mode series --format "{n}/Staffel {s:02}/{n} - {S00E00} - {t}"
 ```
 
 ```bash

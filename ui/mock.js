@@ -47,7 +47,7 @@
     series_source: 'tmdb',
     action: 'move',
     on_conflict: 'skip',
-    templates: { series: '{n}/Staffel {s:02}/{n} - {s00e00} - {t}' },
+    templates: { series: '{n}/Staffel {s:02}/{n} - {S00E00} - {t}' },
   };
   const history = [
     {
