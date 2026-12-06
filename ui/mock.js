@@ -111,7 +111,7 @@
   const commands = {
     settings_get: () => structuredClone(settings),
     settings_set: (a) => Object.assign(settings, a.settings),
-    app_info: () => ({ version: '0.3.0', home: 'C:\\Users\\Du\\AppData\\Roaming\\File Renamer' }),
+    app_info: () => ({ version: '0.4.0', home: 'C:\\Users\\Du\\AppData\\Roaming\\File Renamer' }),
     startup_paths: () => [],
     context_menu_get: () => false,
     context_menu_set: () => null,
