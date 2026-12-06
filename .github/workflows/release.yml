@@ -40,6 +40,25 @@ jobs:
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('File Renamer {0}', github.ref_name) || '' }}
           releaseDraft: true
+      - name: Build portable Windows version
+        if: startsWith(matrix.os, 'windows')
+        shell: pwsh
+        run: |
+          $version = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq 'file-renamer-app').version
+          $folder = "portable/File Renamer"
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          Copy-Item target/release/file-renamer-app.exe "$folder/File Renamer.exe"
+          Copy-Item target/release/file-renamer.exe $folder
+          Copy-Item README.md $folder
+          Set-Content "$folder/portable.txt" "With this file next to the program, File Renamer keeps its settings and history in the folder 'data' beside it. Delete the file to use the settings folder of your user account instead."
+          $zip = "File.Renamer_${version}_x64-portable.zip"
+          Compress-Archive -Path $folder -DestinationPath $zip
+          "PORTABLE_ZIP=$zip" >> $env:GITHUB_ENV
+      - name: Add portable version to the release
+        if: startsWith(matrix.os, 'windows') && startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" "${{ env.PORTABLE_ZIP }}" --clobber
       - name: Keep installers and command line tool
         uses: actions/upload-artifact@v4
         with:
@@ -51,5 +70,6 @@ jobs:
             target/release/bundle/dmg/*.dmg
             target/release/bundle/deb/*.deb
             target/release/bundle/appimage/*.AppImage
+            File.Renamer_*_x64-portable.zip
             target/release/file-renamer
             target/release/file-renamer.exe
