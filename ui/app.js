@@ -74,6 +74,11 @@ async function start() {
       addPaths(event.payload.paths || []);
     });
     listen('watch', (event) => watched(event.payload || []));
+    // The app was started again while it was running, perhaps with a folder.
+    listen('open-paths', (event) => {
+      if (!isRename()) show(MODES.includes(state.settings.last_view) ? state.settings.last_view : 'movie');
+      addPaths(event.payload || []);
+    });
   } else {
     // Opened in a browser: use sample data so the interface can be tried without the app.
     await new Promise((resolve, reject) => {
@@ -100,6 +105,7 @@ async function start() {
   show(MODES.includes(state.settings.last_view) ? state.settings.last_view : 'movie');
   if (window.MOCK?.autoload) addPaths(window.MOCK.autoload);
   // Started from the Explorer menu: the folder is opened in the view used last.
+  nameTray();
   const given = await invoke('startup_paths');
   if (given.length) addPaths(given);
 }
@@ -179,6 +185,25 @@ function bind() {
     }
   });
 
+  $('set-background').addEventListener('change', async () => {
+    state.settings.background = $('set-background').checked;
+    await saveSettings(false);
+    // Without the icon beside the clock, a start without window would show nothing.
+    if (!state.settings.background && $('set-autostart').checked) {
+      await invoke('autostart_set', { enabled: false }).catch(fail);
+    }
+    renderBackground();
+  });
+  $('set-autostart').addEventListener('change', async () => {
+    const box = $('set-autostart');
+    try {
+      await invoke('autostart_set', { enabled: box.checked });
+    } catch (error) {
+      box.checked = !box.checked;
+      fail(error);
+    }
+  });
+
   $('watch-add').addEventListener('click', async () => {
     const folder = await dialog.open({ directory: true });
     if (!folder) return;
@@ -199,6 +224,7 @@ function bind() {
     });
     await saveSettings(false);
     setLanguage(state.settings.ui_language);
+    nameTray();
     buildRuleMenu();
     toast(t('toast.saved'));
   });
@@ -253,6 +279,7 @@ function show(view) {
       $('set-menu-field').hidden = on === null;
       $('set-menu').checked = on === true;
     });
+    renderBackground();
     renderWatches();
     invoke('watch_status').then((passes) => {
       state.watched = passes || [];
@@ -313,6 +340,22 @@ async function addPaths(paths) {
 }
 
 const unique = (list) => [...new Set(list)];
+
+// ---------- Running in the background ----------
+
+function nameTray() {
+  invoke('tray_labels', { open: t('tray.open'), quit: t('tray.quit') }).catch(() => {});
+}
+
+function renderBackground() {
+  const on = !!state.settings.background;
+  $('set-background').checked = on;
+  $('set-autostart').disabled = !on;
+  invoke('autostart_get').then((auto) => {
+    $('set-autostart-field').hidden = auto === null;
+    $('set-autostart').checked = auto === true;
+  });
+}
 
 // ---------- Watched folders ----------
 
