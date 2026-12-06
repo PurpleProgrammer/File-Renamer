@@ -4,7 +4,9 @@ use crate::engine::{Item, Status};
 use crate::Error;
 use chrono::Local;
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -100,26 +102,121 @@ pub fn home() -> PathBuf {
         .join("File Renamer")
 }
 
-fn history_file() -> PathBuf {
-    home().join("history.json")
+fn history_file(home: &Path) -> PathBuf {
+    home.join("history.json")
 }
 
+/// The history, including renames of a run that did not get to its end.
 pub fn load() -> Vec<Entry> {
-    fs::read(history_file())
+    let home = home();
+    recover(&home);
+    read(&home)
+}
+
+fn read(home: &Path) -> Vec<Entry> {
+    fs::read(history_file(home))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
 }
 
-fn save(entries: &[Entry]) -> Result<(), Error> {
-    fs::create_dir_all(home())?;
-    let tmp = history_file().with_extension("json.tmp");
+fn save(home: &Path, entries: &[Entry]) -> Result<(), Error> {
+    fs::create_dir_all(home)?;
+    let tmp = history_file(home).with_extension("json.tmp");
     fs::write(
         &tmp,
         serde_json::to_vec_pretty(entries).map_err(|e| Error::Other(e.to_string()))?,
     )?;
-    fs::rename(tmp, history_file())?;
+    fs::rename(tmp, history_file(home))?;
     Ok(())
+}
+
+const JOURNAL_PREFIX: &str = "running-";
+
+/// Notes every change of a run the moment it is made. The history itself is
+/// written when the run ends; if the program is closed or the computer fails
+/// before that, the journal stays behind and [`recover`] turns it into a
+/// history entry, so the renames made until then can still be taken back.
+struct Journal {
+    file: File,
+    path: PathBuf,
+}
+
+/// First line of a journal; the changes follow, one per line.
+#[derive(Serialize, Deserialize)]
+struct JournalHead {
+    time: String,
+    action: Action,
+}
+
+impl Journal {
+    fn start(home: &Path, action: Action) -> std::io::Result<Journal> {
+        fs::create_dir_all(home)?;
+        let now = Local::now();
+        let stamp = now.format("%Y%m%d-%H%M%S-%3f");
+        let path = home.join(format!(
+            "{JOURNAL_PREFIX}{stamp}-{}.jsonl",
+            std::process::id()
+        ));
+        // Opened for writing in full: syncing to disk needs more than the right to append.
+        let mut file = File::options()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        // The lock tells a run that is still going from one that broke off.
+        file.lock()?;
+        let head = JournalHead {
+            time: now.format("%Y-%m-%d %H:%M:%S").to_string(),
+            action,
+        };
+        writeln!(file, "{}", serde_json::to_string(&head)?)?;
+        Ok(Journal { file, path })
+    }
+
+    fn add(&mut self, change: &Change) -> std::io::Result<()> {
+        writeln!(self.file, "{}", serde_json::to_string(change)?)?;
+        self.file.sync_data()
+    }
+
+    /// The run ended and the history has its entry.
+    fn finish(self) {
+        let Journal { file, path } = self;
+        drop(file);
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Moves what broken-off runs left behind into the history.
+fn recover(home: &Path) {
+    let Ok(folder) = fs::read_dir(home) else {
+        return;
+    };
+    for path in folder.flatten().map(|e| e.path()) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if !name.starts_with(JOURNAL_PREFIX) || !name.ends_with(".jsonl") {
+            continue;
+        }
+        let Ok(file) = File::options().read(true).write(true).open(&path) else {
+            continue;
+        };
+        // Locked: that run is still at work, here or in another window.
+        if file.try_lock().is_err() {
+            continue;
+        }
+        let text = std::io::read_to_string(&file).unwrap_or_default();
+        let mut lines = text.lines();
+        let head: Option<JournalHead> = lines.next().and_then(|l| serde_json::from_str(l).ok());
+        // A line cut short by the failure is left out.
+        let changes: Vec<Change> = lines.filter_map(|l| serde_json::from_str(l).ok()).collect();
+        if let (Some(head), false) = (head, changes.is_empty()) {
+            if push_entry(home, head.time, head.action, &changes).is_err() {
+                continue;
+            }
+        }
+        drop(file);
+        let _ = fs::remove_file(&path);
+    }
 }
 
 fn same_ignoring_case(a: &Path, b: &Path) -> bool {
@@ -223,94 +320,166 @@ pub fn apply(items: &[Item], action: Action, on_conflict: OnConflict) -> ApplyRe
         failed: Vec::new(),
         history_id: None,
     };
-    for item in items {
+    let home = home();
+    // Without a journal the run still works; it then relies on its end alone.
+    let mut journal = (action != Action::Test)
+        .then(|| Journal::start(&home, action).ok())
+        .flatten();
+    // Videos first: a subtitle goes where its video went, or stays with it.
+    let (leaders, followers): (Vec<&Item>, Vec<&Item>) =
+        items.iter().partition(|item| item.follows.is_none());
+    // Per video that was due: the planned name and the one it got, if any.
+    let mut outcomes: HashMap<&Path, Option<(&Path, PathBuf)>> = HashMap::new();
+    for item in leaders.into_iter().chain(followers) {
         let Some(planned) = &item.target else {
             continue;
         };
         if !matches!(item.status, Status::Ok | Status::Conflict) {
             continue;
         }
-        let from = &item.source;
-        if !from.exists() {
-            report.failed.push(Failure {
-                path: from.clone(),
-                reason: "source_missing".into(),
-            });
-            continue;
-        }
         let mut to = planned.clone();
-        // Where upper and lower case are different files, "a.txt" may already
-        // exist beside "A.txt"; then the target is taken like any other.
-        let case_only = same_ignoring_case(from, &to) && !(from != &to && spelled_on_disk(&to));
-        let taken = !case_only
-            && (to.exists()
-                || (action == Action::Test
-                    && report.done.iter().any(|c| same_ignoring_case(&c.to, &to))));
-        if taken {
-            match on_conflict {
-                OnConflict::Skip => {
+        if let Some(outcome) = item.follows.as_deref().and_then(|v| outcomes.get(v)) {
+            match outcome {
+                None => {
                     report.skipped.push(Failure {
-                        path: from.clone(),
-                        reason: "target_exists".into(),
+                        path: item.source.clone(),
+                        reason: "video_not_renamed".into(),
                     });
                     continue;
                 }
-                OnConflict::Index => to = free_name(&to),
-                OnConflict::Overwrite => {
-                    if action != Action::Test {
-                        if let Err(e) = fs::remove_file(&to) {
-                            report.failed.push(Failure {
-                                path: from.clone(),
-                                reason: e.to_string(),
-                            });
-                            continue;
-                        }
-                    }
-                }
+                Some((planned, actual)) => to = beside(&to, planned, actual),
             }
         }
-        let result = (|| -> std::io::Result<()> {
-            if action == Action::Test {
-                return Ok(());
-            }
-            if let Some(parent) = to.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            match action {
-                Action::Move => move_file(from, &to),
-                Action::Copy => fs::copy(from, &to).map(|_| ()),
-                Action::Hardlink => fs::hard_link(from, &to),
-                Action::Symlink => symlink(from, &to),
-                Action::Test => Ok(()),
-            }
-        })();
-        match result {
-            Ok(()) => report.done.push(Change {
-                from: from.clone(),
-                to,
-            }),
-            Err(e) => report.failed.push(Failure {
-                path: from.clone(),
-                reason: e.to_string(),
-            }),
+        let got = apply_one(&item.source, to, action, on_conflict, &mut report);
+        if let (Some(change), Some(journal)) = (report.done.last().filter(|_| got), &mut journal) {
+            let _ = journal.add(change);
         }
+        let actual = report.done.last().filter(|_| got).map(|c| c.to.clone());
+        outcomes.insert(&item.source, actual.map(|to| (planned.as_path(), to)));
     }
     if action != Action::Test && !report.done.is_empty() {
         report.history_id = record(action, &report.done).ok();
     }
+    // Kept if the history could not be written: the next start reads it.
+    if let Some(journal) = journal {
+        if report.done.is_empty() || report.history_id.is_some() {
+            journal.finish();
+        }
+    }
     report
 }
 
+/// The name of a subtitle after its video got another name than planned:
+/// "Dune (2021).de.srt" beside "Dune (2021) (2).mkv" is "Dune (2021) (2).de.srt".
+fn beside(subtitle: &Path, planned: &Path, actual: &Path) -> PathBuf {
+    let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned());
+    let name = subtitle.file_name().map(|n| n.to_string_lossy());
+    match (name, stem(planned), stem(actual)) {
+        (Some(name), Some(planned), Some(actual)) if planned != actual => name
+            .strip_prefix(planned.as_str())
+            .map(|rest| subtitle.with_file_name(format!("{actual}{rest}")))
+            .unwrap_or_else(|| subtitle.to_path_buf()),
+        _ => subtitle.to_path_buf(),
+    }
+}
+
+/// Carries out one change and files it in the report. True when it was made.
+fn apply_one(
+    from: &Path,
+    mut to: PathBuf,
+    action: Action,
+    on_conflict: OnConflict,
+    report: &mut ApplyReport,
+) -> bool {
+    if !from.exists() {
+        report.failed.push(Failure {
+            path: from.to_path_buf(),
+            reason: "source_missing".into(),
+        });
+        return false;
+    }
+    // Where upper and lower case are different files, "a.txt" may already
+    // exist beside "A.txt"; then the target is taken like any other.
+    let case_only = same_ignoring_case(from, &to) && !(from != to && spelled_on_disk(&to));
+    let taken = !case_only
+        && (to.exists()
+            || (action == Action::Test
+                && report.done.iter().any(|c| same_ignoring_case(&c.to, &to))));
+    if taken {
+        match on_conflict {
+            OnConflict::Skip => {
+                report.skipped.push(Failure {
+                    path: from.to_path_buf(),
+                    reason: "target_exists".into(),
+                });
+                return false;
+            }
+            OnConflict::Index => to = free_name(&to),
+            OnConflict::Overwrite => {
+                if action != Action::Test {
+                    if let Err(e) = fs::remove_file(&to) {
+                        report.failed.push(Failure {
+                            path: from.to_path_buf(),
+                            reason: e.to_string(),
+                        });
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    let result = (|| -> std::io::Result<()> {
+        if action == Action::Test {
+            return Ok(());
+        }
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        match action {
+            Action::Move => move_file(from, &to),
+            Action::Copy => fs::copy(from, &to).map(|_| ()),
+            Action::Hardlink => fs::hard_link(from, &to),
+            Action::Symlink => symlink(from, &to),
+            Action::Test => Ok(()),
+        }
+    })();
+    match result {
+        Ok(()) => {
+            report.done.push(Change {
+                from: from.to_path_buf(),
+                to,
+            });
+            true
+        }
+        Err(e) => {
+            report.failed.push(Failure {
+                path: from.to_path_buf(),
+                reason: e.to_string(),
+            });
+            false
+        }
+    }
+}
+
 pub fn record(action: Action, changes: &[Change]) -> Result<String, Error> {
-    let mut entries = load();
-    let now = Local::now();
-    let mut id = now.format("%Y%m%d-%H%M%S-%3f").to_string();
+    let time = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    push_entry(&home(), time, action, changes)
+}
+
+fn push_entry(
+    home: &Path,
+    time: String,
+    action: Action,
+    changes: &[Change],
+) -> Result<String, Error> {
+    let mut entries = read(home);
+    let mut id = Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
     while entries.iter().any(|e| e.id == id) {
         id.push('x');
     }
     entries.push(Entry {
         id: id.clone(),
-        time: now.format("%Y-%m-%d %H:%M:%S").to_string(),
+        time,
         action,
         changes: changes.to_vec(),
         undone: false,
@@ -319,7 +488,7 @@ pub fn record(action: Action, changes: &[Change]) -> Result<String, Error> {
         let extra = entries.len() - MAX_ENTRIES;
         entries.drain(..extra);
     }
-    save(&entries)?;
+    save(home, &entries)?;
     Ok(id)
 }
 
@@ -372,7 +541,7 @@ pub fn undo(id: Option<&str>) -> Result<UndoReport, Error> {
         }
     }
     entries[index].undone = report.failed.is_empty();
-    save(&entries)?;
+    save(&home(), &entries)?;
     Ok(report)
 }
 
@@ -417,6 +586,100 @@ mod tests {
     }
 
     #[test]
+    fn a_run_that_broke_off_still_reaches_the_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let change = |n: u32| Change {
+            from: home.join(format!("old{n}.mkv")),
+            to: home.join(format!("new{n}.mkv")),
+        };
+        let mut journal = Journal::start(home, Action::Move).unwrap();
+        journal.add(&change(1)).unwrap();
+        journal.add(&change(2)).unwrap();
+
+        // While the run is going, its journal is left alone.
+        recover(home);
+        assert!(read(home).is_empty());
+        assert!(journal.path.exists());
+
+        // The program ends without finishing the run; a half-written line stays behind.
+        let path = journal.path.clone();
+        drop(journal);
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str("{\"from\":\"C:/cut");
+        fs::write(&path, text).unwrap();
+
+        recover(home);
+        let entries = read(home);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].action, Action::Move);
+        assert_eq!(entries[0].changes, [change(1), change(2)]);
+        assert!(!entries[0].undone);
+        assert!(!path.exists());
+
+        // A second look adds nothing.
+        recover(home);
+        assert_eq!(read(home).len(), 1);
+    }
+
+    #[test]
+    fn a_subtitle_stays_or_goes_with_its_video() {
+        let item = |from: &Path, to: &Path, status: Status, follows: Option<&Path>| Item {
+            source: from.to_path_buf(),
+            target: Some(to.to_path_buf()),
+            status,
+            detail: String::new(),
+            matched: String::new(),
+            group: String::new(),
+            follows: follows.map(Path::to_path_buf),
+        };
+        let setup = || {
+            let dir = tempfile::tempdir().unwrap();
+            let video = dir.path().join("dune.mkv");
+            let subtitle = dir.path().join("dune.de.srt");
+            let taken = dir.path().join("Dune (2021).mkv");
+            for file in [&video, &subtitle, &taken] {
+                fs::write(file, b"x").unwrap();
+            }
+            // The subtitle comes first, as in a list sorted by name.
+            let items = vec![
+                item(
+                    &subtitle,
+                    &dir.path().join("Dune (2021).de.srt"),
+                    Status::Conflict,
+                    Some(&video),
+                ),
+                item(&video, &taken, Status::Conflict, None),
+            ];
+            (dir, items)
+        };
+        let names = |report: &ApplyReport| -> Vec<String> {
+            let name = |c: &Change| c.to.file_name().unwrap().to_string_lossy().into_owned();
+            report.done.iter().map(name).collect()
+        };
+
+        // The video keeps its name, so the subtitle keeps its own.
+        let (_dir, items) = setup();
+        let report = apply(&items, Action::Test, OnConflict::Skip);
+        assert!(report.done.is_empty());
+        let reasons: Vec<&str> = report.skipped.iter().map(|f| f.reason.as_str()).collect();
+        assert_eq!(reasons, ["target_exists", "video_not_renamed"]);
+
+        // The video gets a number, and the subtitle the same one.
+        let (_dir, items) = setup();
+        let report = apply(&items, Action::Test, OnConflict::Index);
+        assert_eq!(
+            names(&report),
+            ["Dune (2021) (2).mkv", "Dune (2021) (2).de.srt"]
+        );
+
+        // The video replaces the file that was there; the subtitle keeps the planned name.
+        let (_dir, items) = setup();
+        let report = apply(&items, Action::Test, OnConflict::Overwrite);
+        assert_eq!(names(&report), ["Dune (2021).mkv", "Dune (2021).de.srt"]);
+    }
+
+    #[test]
     fn an_uncertain_match_is_not_applied() {
         let dir = tempfile::tempdir().unwrap();
         let from = dir.path().join("Dune.mkv");
@@ -429,6 +692,7 @@ mod tests {
             detail: "unsure".into(),
             matched: String::new(),
             group: "dune".into(),
+            follows: None,
         };
         let report = apply(&[item], Action::Test, OnConflict::Overwrite);
         assert!(report.done.is_empty() && report.failed.is_empty());
@@ -453,6 +717,7 @@ mod tests {
             detail: String::new(),
             matched: String::new(),
             group: String::new(),
+            follows: None,
         };
         let report = apply(&[item], Action::Test, OnConflict::Skip);
         assert_eq!(report.skipped.len(), 1);
