@@ -2,6 +2,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod shell;
+
 use file_renamer_core::checksum::{self, Algo, Check, Sum};
 use file_renamer_core::engine::{self, Item, Mode, Plan, Request};
 use file_renamer_core::history::{self, Action, ApplyReport, Entry, OnConflict, UndoReport};
@@ -105,6 +107,26 @@ fn app_info() -> AppInfo {
     }
 }
 
+/// Files and folders the app was started with, as the Explorer menu does.
+#[tauri::command]
+fn startup_paths() -> Vec<PathBuf> {
+    std::env::args_os()
+        .skip(1)
+        .map(PathBuf::from)
+        .filter(|path| path.exists())
+        .collect()
+}
+
+#[tauri::command]
+fn context_menu_get() -> Option<bool> {
+    shell::context_menu()
+}
+
+#[tauri::command]
+async fn context_menu_set(enabled: bool, label: String) -> Result<(), String> {
+    blocking(move || shell::set_context_menu(enabled, &label)).await?
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -120,7 +142,10 @@ fn main() {
             checksum_verify,
             settings_get,
             settings_set,
-            app_info
+            app_info,
+            startup_paths,
+            context_menu_get,
+            context_menu_set
         ])
         .setup(|app| {
             // The window is built here so that a portable copy can keep the

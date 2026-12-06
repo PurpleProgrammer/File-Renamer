@@ -1,0 +1,97 @@
+//! The entry in the context menu of the Windows Explorer: a right click on a
+//! folder opens it in File Renamer. It lives in the registry of the current
+//! user, so no administrator rights are needed.
+
+#[cfg(windows)]
+mod windows {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    /// One key for a click on a folder, one for a click into an open folder.
+    const KEYS: [(&str, &str); 2] = [
+        (r"HKCU\Software\Classes\Directory\shell\FileRenamer", "%1"),
+        (
+            r"HKCU\Software\Classes\Directory\Background\shell\FileRenamer",
+            "%V",
+        ),
+    ];
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    fn reg(args: &[&str]) -> Result<String, String> {
+        let output = Command::new("reg")
+            .args(args)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if output.status.success() {
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+        }
+    }
+
+    fn program() -> Result<String, String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        Ok(exe.to_string_lossy().into_owned())
+    }
+
+    /// True when the entry exists and starts this copy of the program.
+    pub fn enabled() -> bool {
+        let Ok(exe) = program() else { return false };
+        KEYS.iter().all(|(key, _)| {
+            reg(&["query", &format!(r"{key}\command"), "/ve"])
+                .is_ok_and(|out| out.to_lowercase().contains(&exe.to_lowercase()))
+        })
+    }
+
+    pub fn set(enabled: bool, label: &str) -> Result<(), String> {
+        if !enabled {
+            for (key, _) in KEYS {
+                // A key that is not there counts as removed.
+                if reg(&["query", key]).is_ok() {
+                    reg(&["delete", key, "/f"])?;
+                }
+            }
+            return Ok(());
+        }
+        let exe = program()?;
+        for (key, path) in KEYS {
+            reg(&["add", key, "/ve", "/d", label, "/f"])?;
+            reg(&["add", key, "/v", "Icon", "/d", &exe, "/f"])?;
+            let command = format!("\"{exe}\" \"{path}\"");
+            reg(&[
+                "add",
+                &format!(r"{key}\command"),
+                "/ve",
+                "/d",
+                &command,
+                "/f",
+            ])?;
+        }
+        Ok(())
+    }
+}
+
+/// Whether the entry is switched on; `None` where there is no such menu.
+pub fn context_menu() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        Some(windows::enabled())
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+pub fn set_context_menu(enabled: bool, label: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::set(enabled, label)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (enabled, label);
+        Err("unsupported".into())
+    }
+}
