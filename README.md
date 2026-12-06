@@ -2,9 +2,9 @@
 
 Benennt Filme, Serien, Musik, Fotos und beliebige andere Dateien um. Zuerst zeigt File Renamer, wie jede Datei heissen würde; geändert wird erst nach deiner Bestätigung, und jede Umbenennung lässt sich zurücknehmen.
 
-Version 0.1, geschrieben in Rust. Desktop-App (Tauri) für Windows, macOS und Linux, dazu ein Kommandozeilenwerkzeug. Oberfläche auf Deutsch und Englisch.
+Version 0.2, geschrieben in Rust. Desktop-App (Tauri) für Windows, macOS und Linux, dazu ein Kommandozeilenwerkzeug. Oberfläche auf Deutsch und Englisch.
 
-## Was Version 0.1 kann
+## Was Version 0.2 kann
 
 | Bereich | Woher die Namen kommen |
 | --- | --- |
@@ -23,6 +23,7 @@ Dazu in allen Bereichen:
 - Erkennung belegter und doppelter Namen: überspringen, nummerieren oder ersetzen
 - Verlauf mit Rückgängig, auch nach einem Neustart
 - Untertitel behalten ihr Sprachkürzel (`Film.de.srt`)
+- Titel, Staffel und Jahr aus dem Ordnernamen, wenn sie im Dateinamen fehlen (`Inception (2010)/movie.mkv`, `Dark/Staffel 2/E05.mkv`)
 
 ## Namensvorlagen
 
