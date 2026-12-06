@@ -7,6 +7,7 @@ use crate::parse::{
 use crate::provider::{fit, Episode, Http, Lookup, Movie, Series, Source};
 use crate::rules::{self, Rule};
 use crate::template::{Template, Value, Values};
+use crate::video;
 use crate::Error;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -305,6 +306,9 @@ pub fn plan(req: &Request, http: &dyn Http) -> Result<Plan, Error> {
             }
         }
         Mode::General => {}
+    }
+    if template.uses(video::KEYS) {
+        video_values(&mut works, &req.files);
     }
 
     let mut items: Vec<Item> = Vec::with_capacity(works.len());
@@ -954,6 +958,46 @@ fn lookup_series(req: &Request, http: &dyn Http, works: &mut [Work]) -> Vec<Grou
             })
         })
         .collect()
+}
+
+/// What the video files say about themselves, for the templates that ask.
+/// A subtitle gets the values of the video it belongs to, so that the two
+/// keep the same name.
+fn video_values(works: &mut [Work], files: &[PathBuf]) {
+    let ext_in = |path: &Path, list: &[&str]| list.contains(&media::extension(path).as_str());
+    // The videos of each folder by their name without extension.
+    let mut folders: HashMap<PathBuf, HashMap<String, PathBuf>> = HashMap::new();
+    for (work, path) in works.iter_mut().zip(files) {
+        let Some(Value::Text(stem)) = work.values.get("fn").cloned() else {
+            continue;
+        };
+        let video = if ext_in(path, VIDEO_EXT) {
+            Some(path.clone())
+        } else if ext_in(path, SUBTITLE_EXT) {
+            let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
+            folders
+                .entry(folder.clone())
+                .or_insert_with(|| {
+                    std::fs::read_dir(&folder)
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .map(|entry| entry.path())
+                        .filter(|p| ext_in(p, VIDEO_EXT))
+                        .filter_map(|p| {
+                            let stem = p.file_stem()?.to_str()?.to_lowercase();
+                            Some((stem, p))
+                        })
+                        .collect()
+                })
+                .get(&stem.to_lowercase())
+                .cloned()
+        } else {
+            continue;
+        };
+        let info = video.as_deref().and_then(video::read);
+        video::fill(info.as_ref(), &stem, &mut work.values);
+    }
 }
 
 /// Ties each subtitle to the video of the same name in its folder. Where the
@@ -1810,5 +1854,56 @@ mod tests {
         // A subtitle without a video of its name stands for itself.
         assert_eq!(items[2].status, Status::Ok);
         assert_eq!(items[2].follows, None);
+    }
+
+    #[test]
+    fn a_template_can_name_what_the_video_file_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let video = dir.path().join("dune.2021.720p.x264.mkv");
+        // The file name is out of date: the file itself holds a wide HEVC picture.
+        std::fs::write(&video, crate::video::tests::sample_mkv()).unwrap();
+        // The subtitle is given alone and still finds its video in the folder.
+        let sub = touch(dir.path(), "dune.2021.720p.x264.de.srt");
+        let old = touch(dir.path(), "heat.1995.dvdrip.xvid.avi");
+        let plain = touch(dir.path(), "alien.1979.mkv");
+        let http = FakeHttp::new(vec![
+            (
+                "query=dune",
+                json!({"results": [{"id": 2, "title": "Dune", "original_title": "Dune", "release_date": "2021-09-15"}]}),
+            ),
+            (
+                "query=heat",
+                json!({"results": [{"id": 3, "title": "Heat", "original_title": "Heat", "release_date": "1995-12-15"}]}),
+            ),
+            (
+                "query=alien",
+                json!({"results": [{"id": 4, "title": "Alien", "original_title": "Alien", "release_date": "1979-05-25"}]}),
+            ),
+        ]);
+        let mut req = request(Mode::Movie, vec![sub, old, plain]);
+        req.template = Some(r"{n} ({y})[ \[{vf} {vc} {lang|upper}\]][ {vc}]".into());
+        let items = preview(&req, &http).unwrap();
+        let names: Vec<String> = items
+            .iter()
+            .map(|i| {
+                i.target
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Dune (2021) [1080p H265 DE+EN] H265.de.srt",
+                // An AVI file is not read; its name says a codec but no language.
+                "Heat (1995) XviD.avi",
+                // Nothing is known: the optional parts fall away.
+                "Alien (1979).mkv",
+            ]
+        );
     }
 }
