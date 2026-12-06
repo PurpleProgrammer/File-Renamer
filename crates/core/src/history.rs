@@ -239,7 +239,9 @@ pub fn apply(items: &[Item], action: Action, on_conflict: OnConflict) -> ApplyRe
             continue;
         }
         let mut to = planned.clone();
-        let case_only = same_ignoring_case(from, &to);
+        // Where upper and lower case are different files, "a.txt" may already
+        // exist beside "A.txt"; then the target is taken like any other.
+        let case_only = same_ignoring_case(from, &to) && !(from != &to && spelled_on_disk(&to));
         let taken = !case_only
             && (to.exists()
                 || (action == Action::Test
@@ -412,6 +414,29 @@ mod tests {
             .map(|e| e.file_name())
             .collect();
         assert_eq!(names.len(), 1, "no temporary file is left behind");
+    }
+
+    #[test]
+    fn a_file_that_differs_only_in_case_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("NAME.txt");
+        let to = dir.path().join("Name.txt");
+        fs::write(&from, b"new").unwrap();
+        fs::write(&to, b"old").unwrap();
+        if fs::read_dir(dir.path()).unwrap().count() < 2 {
+            // This drive ignores case: both names are one file.
+            return;
+        }
+        let item = Item {
+            source: from.clone(),
+            target: Some(to.clone()),
+            status: Status::Ok,
+            detail: String::new(),
+            matched: String::new(),
+        };
+        let report = apply(&[item], Action::Test, OnConflict::Skip);
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(fs::read(&to).unwrap(), b"old");
     }
 
     #[test]
