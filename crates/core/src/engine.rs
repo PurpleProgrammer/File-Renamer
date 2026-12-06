@@ -1,7 +1,7 @@
 //! Builds the preview: for every file, the name it would get.
 
 use crate::media::{self, AUDIO_EXT, PHOTO_EXT, SUBTITLE_EXT, VIDEO_EXT};
-use crate::parse::{normalize, parse_name, similarity, ParsedName};
+use crate::parse::{normalize, parse_name, similarity, tidy_title, title_within, ParsedName};
 use crate::provider::{Episode, Http, Lookup, Movie, Series, Source};
 use crate::rules::{self, Rule};
 use crate::template::{Template, Value, Values};
@@ -92,6 +92,22 @@ pub struct Item {
 
 static SUB_LANG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\.([a-z]{2,3}(?:\.(?:forced|sdh|cc))?)$").unwrap());
+
+/// Folders that only group files: "Season 2", "Staffel 02", "S02".
+static SEASON_DIR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^(?:season|staffel|series|s)[ ._-]*(\d{1,2})$").unwrap());
+/// Folders that say nothing about the title.
+static PLAIN_DIR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:specials?|extras?|featurettes?|subs?|subtitles?|untertitel|sample|cd[ ._-]*\d+|dis[ck][ ._-]*\d+)$",
+    )
+    .unwrap()
+});
+/// File names that say nothing about the title: "movie", "Episode 2", "title00".
+static PLAIN_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(?:movie|film|video|feature|main|episode|folge|title|track)[ ._-]*\d{0,3}$")
+        .unwrap()
+});
 
 /// Lists the files below the given paths. Folders are filtered by the mode's file types;
 /// files named directly are always kept.
@@ -264,6 +280,12 @@ fn base_work(path: &Path, index: usize, req: &Request) -> Work {
         values.insert("modified".into(), Value::Date(m));
     }
     let mut parsed = parse_name(&stem);
+    if matches!(req.mode, Mode::Movie | Mode::Series) {
+        fill_from_folders(path, &mut parsed);
+    }
+    if parsed.title.is_empty() {
+        parsed.title = tidy_title(&stem);
+    }
     if let Some(q) = req
         .query
         .as_deref()
@@ -280,6 +302,56 @@ fn base_work(path: &Path, index: usize, req: &Request) -> Work {
         matched: String::new(),
         problem: None,
     }
+}
+
+/// Takes what the file name lacks from the folders above it: the title for
+/// "Inception (2010)/movie.mkv", the season for "Dark/Season 2/E05.mkv" and the
+/// year for "Heat (1995)/Heat.mkv".
+fn fill_from_folders(path: &Path, parsed: &mut ParsedName) {
+    let needs_title = parsed.title.is_empty() || PLAIN_NAME.is_match(&parsed.title);
+    let mut season = None;
+    for dir in path.ancestors().skip(1).take(3) {
+        let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
+            break;
+        };
+        if let Some(c) = SEASON_DIR.captures(name) {
+            season = season.or(c[1].parse().ok());
+            continue;
+        }
+        if PLAIN_DIR.is_match(name) {
+            continue;
+        }
+        let folder = parse_name(name);
+        if folder.title.is_empty() {
+            break;
+        }
+        if folder.episode.is_none() {
+            season = season.or(folder.season);
+        }
+        if needs_title {
+            parsed.title = folder.title;
+            parsed.year = parsed.year.or(folder.year);
+        } else if parsed.year.is_none() && similarity(&folder.title, &parsed.title) >= 0.8 {
+            parsed.year = folder.year;
+        }
+        break;
+    }
+    if parsed.episode.is_some() && parsed.season.is_none() {
+        parsed.season = season.or(Some(1));
+    }
+}
+
+/// A film fits when its title resembles the one in the file name. With the same
+/// year, a title that contains the other is enough: "Amelie (2001)" is
+/// "Die fabelhafte Welt der Amélie", "Leon The Professional (1994)" is "Léon".
+fn movie_fits(movie: &Movie, parsed: &ParsedName) -> bool {
+    let title = &parsed.title;
+    if similarity(&movie.title, title).max(similarity(&movie.original_title, title)) >= 0.5 {
+        return true;
+    }
+    parsed.year.is_some()
+        && parsed.year == movie.year
+        && (title_within(&movie.title, title) || title_within(&movie.original_title, title))
 }
 
 fn error_code(e: &Error) -> String {
@@ -309,13 +381,7 @@ fn lookup_movies(req: &Request, http: &dyn Http, works: &mut [Work]) {
         let found = cache.entry(key).or_insert_with(|| {
             lookup
                 .search_movie(&work.parsed.title, work.parsed.year)
-                .map(|list| {
-                    list.into_iter().next().filter(|m| {
-                        similarity(&m.title, &work.parsed.title)
-                            .max(similarity(&m.original_title, &work.parsed.title))
-                            >= 0.5
-                    })
-                })
+                .map(|list| list.into_iter().find(|m| movie_fits(m, &work.parsed)))
                 .map_err(|e| error_code(&e))
         });
         match found {
@@ -342,22 +408,23 @@ type SeriesData = Result<Option<(Series, Vec<Episode>)>, String>;
 fn lookup_series(req: &Request, http: &dyn Http, works: &mut [Work]) {
     let lookup = lookup(req, http);
     // Seasons needed per series, so TMDb is asked once per season.
-    let mut seasons: HashMap<String, BTreeSet<u32>> = HashMap::new();
+    // The year belongs to the key: "Doctor Who (1963)" and "Doctor Who (2005)" differ.
+    let mut seasons: HashMap<(String, Option<i32>), BTreeSet<u32>> = HashMap::new();
     for work in works.iter() {
         if let Some(s) = work.parsed.season {
             seasons
-                .entry(normalize(&work.parsed.title))
+                .entry((normalize(&work.parsed.title), work.parsed.year))
                 .or_default()
                 .insert(s);
         }
     }
-    let mut cache: HashMap<String, SeriesData> = HashMap::new();
+    let mut cache: HashMap<(String, Option<i32>), SeriesData> = HashMap::new();
     for work in works.iter_mut() {
         let (Some(season), Some(number)) = (work.parsed.season, work.parsed.episode) else {
             work.problem = Some("no_episode_number".into());
             continue;
         };
-        let key = normalize(&work.parsed.title);
+        let key = (normalize(&work.parsed.title), work.parsed.year);
         let data = cache.entry(key.clone()).or_insert_with(|| {
             let found = lookup
                 .search_series(&work.parsed.title, work.parsed.year)
@@ -621,5 +688,174 @@ mod tests {
         assert_eq!(deep.len(), 2);
         let all = expand_paths(&[dir.path().to_path_buf()], true, Mode::General);
         assert_eq!(all.len(), 3);
+    }
+
+    #[test]
+    fn two_series_with_one_name_are_told_apart_by_year() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = touch(dir.path(), "Doctor Who (1963) S01E01.avi");
+        let new = touch(dir.path(), "Doctor.Who.2005.S04E10.Midnight.mkv");
+        let http = FakeHttp::new(vec![
+            (
+                "/search/shows",
+                json!([
+                    {"show": {"id": 1, "name": "Doctor Who", "premiered": "1963-11-23"}},
+                    {"show": {"id": 2, "name": "Doctor Who", "premiered": "2005-03-26"}}
+                ]),
+            ),
+            (
+                "/shows/1/episodes",
+                json!([
+                    {"season": 1, "number": 1, "name": "An Unearthly Child"},
+                    {"season": 4, "number": 10, "name": "The Power of the Daleks"}
+                ]),
+            ),
+            (
+                "/shows/2/episodes",
+                json!([{"season": 4, "number": 10, "name": "Midnight"}]),
+            ),
+        ]);
+        let mut req = request(Mode::Series, vec![old, new]);
+        req.source = Source::Tvmaze;
+        let items = preview(&req, &http).unwrap();
+        let names: Vec<_> = items
+            .iter()
+            .map(|i| {
+                i.target
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Doctor Who - S01E01 - An Unearthly Child.avi",
+                "Doctor Who - S04E10 - Midnight.mkv"
+            ]
+        );
+    }
+
+    #[test]
+    fn title_and_season_come_from_the_folders_when_the_name_has_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let season = dir.path().join("Chernobyl").join("Season 02");
+        fs::create_dir_all(&season).unwrap();
+        let a = touch(&season, "E02.mkv");
+        let http = FakeHttp::new(vec![
+            (
+                "/search/shows?q=Chernobyl",
+                json!([{"show": {"id": 5, "name": "Chernobyl", "premiered": "2019-05-06"}}]),
+            ),
+            (
+                "/search/shows",
+                json!([{"show": {"id": 6, "name": "Ситуация 202", "premiered": "2006-01-01"}}]),
+            ),
+            (
+                "/shows/5/episodes",
+                json!([
+                    {"season": 1, "number": 2, "name": "Please Remain Calm"},
+                    {"season": 2, "number": 2, "name": "Second Season"}
+                ]),
+            ),
+            (
+                "/shows/6/episodes",
+                json!([{"season": 1, "number": 2, "name": "Серия 2"}]),
+            ),
+        ]);
+        let mut req = request(Mode::Series, vec![a]);
+        req.source = Source::Tvmaze;
+        let items = preview(&req, &http).unwrap();
+        assert_eq!(
+            items[0].target.as_ref().unwrap().file_name().unwrap(),
+            "Chernobyl - S02E02 - Second Season.mkv"
+        );
+    }
+
+    #[test]
+    fn a_title_in_another_script_does_not_match_a_bare_episode_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = touch(dir.path(), "E02.mkv");
+        let http = FakeHttp::new(vec![(
+            "/search/shows",
+            json!([{"show": {"id": 6, "name": "Ситуация 202", "premiered": "2006-01-01"}}]),
+        )]);
+        let mut req = request(Mode::Series, vec![a]);
+        req.source = Source::Tvmaze;
+        req.query = Some("E02".into());
+        let items = preview(&req, &http).unwrap();
+        assert_eq!(
+            (items[0].status, items[0].detail.as_str()),
+            (Status::NoMatch, "no_match")
+        );
+    }
+
+    #[test]
+    fn movie_title_and_year_come_from_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let inception = dir.path().join("Inception (2010)");
+        let heat = dir.path().join("Heat (1995)");
+        fs::create_dir_all(&inception).unwrap();
+        fs::create_dir_all(&heat).unwrap();
+        let a = touch(&inception, "movie.mkv");
+        let b = touch(&heat, "Heat.mkv");
+        let http = FakeHttp::new(vec![
+            (
+                "query=Inception&year=2010",
+                json!({"results": [{"id": 1, "title": "Inception", "original_title": "Inception", "release_date": "2010-07-15"}]}),
+            ),
+            (
+                "query=Heat&year=1995",
+                json!({"results": [{"id": 2, "title": "Heat", "original_title": "Heat", "release_date": "1995-12-15"}]}),
+            ),
+            (
+                "/search/movie",
+                json!({"results": [{"id": 3, "title": "Street Fighter II - The Animated Movie", "original_title": "ストリートファイターII MOVIE", "release_date": "1994-08-06"}]}),
+            ),
+        ]);
+        let items = preview(&request(Mode::Movie, vec![b, a]), &http).unwrap();
+        assert_eq!(
+            items[0].target.as_ref().unwrap().file_name().unwrap(),
+            "Heat (1995).mkv"
+        );
+        assert_eq!(
+            items[1].target.as_ref().unwrap().file_name().unwrap(),
+            "Inception (2010).mkv"
+        );
+    }
+
+    #[test]
+    fn with_the_same_year_a_contained_title_is_enough() {
+        let dir = tempfile::tempdir().unwrap();
+        let amelie = touch(dir.path(), "Amelie.2001.mkv");
+        let leon = touch(dir.path(), "Leon.The.Professional.1994.mkv");
+        let other = touch(dir.path(), "Amelie.mkv");
+        let http = FakeHttp::new(vec![
+            (
+                "query=Leon",
+                json!({"results": [{"id": 1, "title": "Léon - Der Profi", "original_title": "Léon", "release_date": "1994-09-14"}]}),
+            ),
+            (
+                "query=Amelie",
+                json!({"results": [
+                    {"id": 2, "title": "Die fabelhafte Welt der Amélie", "original_title": "Le Fabuleux Destin d'Amélie Poulain", "release_date": "2001-04-25"},
+                    {"id": 3, "title": "Inside the Making of Amélie", "original_title": "Inside the Making of Amélie", "release_date": "2001-11-01"}
+                ]}),
+            ),
+        ]);
+        let items = preview(&request(Mode::Movie, vec![amelie, leon, other]), &http).unwrap();
+        assert_eq!(
+            items[0].target.as_ref().unwrap().file_name().unwrap(),
+            "Die fabelhafte Welt der Amélie (2001).mkv"
+        );
+        assert_eq!(
+            items[1].target.as_ref().unwrap().file_name().unwrap(),
+            "Léon - Der Profi (1994).mkv"
+        );
+        // Without a year in the name, a contained title is too little.
+        assert_eq!(items[2].detail, "no_match");
     }
 }

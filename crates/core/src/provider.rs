@@ -286,7 +286,9 @@ fn year_of(date: Option<&Json>) -> Option<i32> {
 }
 
 /// Best match first: title similarity, with a bonus when the year fits.
-/// The sort is stable, so the source's own order breaks ties.
+/// The sort is stable, so the source's own order breaks ties. A similarity below
+/// one half counts as none: among weak matches the source knows best, which keeps
+/// "Amélie" ahead of "Inside the Making of Amélie" for the query "Amelie".
 fn rank<T>(
     list: &mut [T],
     _title: &str,
@@ -300,7 +302,7 @@ fn rank<T>(
             (Some(a), Some(b)) if (a - b).abs() == 1 => 0.1,
             _ => 0.0,
         };
-        sim + bonus
+        (if sim >= 0.5 { sim } else { 0.0 }) + bonus
     };
     list.sort_by(|a, b| {
         total(b)
