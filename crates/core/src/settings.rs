@@ -19,6 +19,8 @@ pub struct Settings {
     pub series_source: Source,
     pub action: Action,
     pub on_conflict: OnConflict,
+    /// The view that was open last (`movie`, `series`, ...); the app starts with it.
+    pub last_view: String,
     /// Template per mode (`movie`, `series`, `music`, `photo`, `general`).
     pub templates: BTreeMap<String, String>,
 }
@@ -32,6 +34,7 @@ impl Default for Settings {
             series_source: Source::Tvmaze,
             action: Action::Move,
             on_conflict: OnConflict::Skip,
+            last_view: String::new(),
             templates: BTreeMap::new(),
         }
     }
