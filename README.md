@@ -31,6 +31,7 @@ Dazu in allen Bereichen:
 - Eintrag im Kontextmenü des Windows-Explorers (in den Einstellungen einschalten): Ein Rechtsklick auf einen Ordner öffnet ihn in File Renamer. Unter Windows 11 steht er unter «Weitere Optionen anzeigen».
 - Vorlagen können nennen, was in der Videodatei steckt: Auflösung, Codecs, Tonkanäle und Tonsprachen, zum Beispiel `Dune (2021) 1080p H265 DE+EN.mkv`
 - Überwachte Ordner (in den Einstellungen einrichten): Was dort neu ankommt, wird von selbst umbenannt und auf Wunsch in einen Zielordner verschoben, kopiert oder verlinkt, solange File Renamer geöffnet ist. Eine Datei wird erst angefasst, wenn sie fertig geschrieben ist. Unsichere Treffer bleiben liegen, bis du sie bestätigst.
+- Auf Wunsch läuft File Renamer nach dem Schliessen des Fensters als Symbol neben der Uhr weiter und startet mit Windows, damit die überwachten Ordner ohne dein Zutun betreut werden (beides in den Einstellungen)
 - Bricht ein Durchgang ab, bleibt das bereits Umbenannte im Verlauf und lässt sich rückgängig machen
 
 ## Namensvorlagen
