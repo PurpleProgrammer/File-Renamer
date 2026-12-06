@@ -220,6 +220,12 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             for f in &report.failed {
                 eprintln!("Could not restore {}: {}", f.path.display(), f.reason);
             }
+            for path in &report.in_trash {
+                println!(
+                    "The file that was replaced is in the recycle bin: {}",
+                    path.display()
+                );
+            }
             Ok(if report.failed.is_empty() {
                 ExitCode::SUCCESS
             } else {
@@ -390,7 +396,11 @@ fn rename(args: RenameArgs) -> Result<ExitCode, String> {
         report.failed.len()
     );
     for f in &report.failed {
-        eprintln!("Failed {}: {}", f.path.display(), f.reason);
+        let reason = match f.reason.as_str() {
+            "no_trash" => explain("no_trash"),
+            other => other.to_string(),
+        };
+        eprintln!("Failed {}: {reason}", f.path.display());
     }
     if let Some(id) = &report.history_id {
         println!("Take it back with: file-renamer undo {id}");
@@ -437,6 +447,7 @@ fn explain(detail: &str) -> String {
         "no_date" => "no date found".into(),
         "empty_name" => "the new name would be empty".into(),
         "target_exists" => "a file with the new name already exists".into(),
+        "no_trash" => "the drive has no recycle bin, so the existing file was not replaced".into(),
         "duplicate_target" => "several files would get this name".into(),
         "video_conflict" => "the new name of its video is taken".into(),
         "unsure" => "uncertain match, see below".into(),

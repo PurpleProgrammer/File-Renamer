@@ -35,6 +35,9 @@ pub enum OnConflict {
 pub struct Change {
     pub from: PathBuf,
     pub to: PathBuf,
+    /// A file that had this name before went to the recycle bin.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replaced: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,6 +70,9 @@ pub struct UndoReport {
     pub id: String,
     pub restored: usize,
     pub failed: Vec<Failure>,
+    /// Names whose earlier file was replaced; that file is in the recycle bin.
+    #[serde(default)]
+    pub in_trash: Vec<PathBuf>,
 }
 
 const MAX_ENTRIES: usize = 200;
@@ -384,6 +390,50 @@ fn beside(subtitle: &Path, planned: &Path, actual: &Path) -> PathBuf {
 }
 
 /// Carries out one change and files it in the report. True when it was made.
+/// Puts a file that is about to be replaced into the recycle bin. Where there
+/// is none the file stays: replacing it could not be taken back.
+fn discard(path: &Path) -> Result<(), String> {
+    if !has_recycle_bin(path) {
+        return Err("no_trash".into());
+    }
+    trash::delete(path).map_err(|_| "no_trash".to_string())
+}
+
+/// Windows deletes for good, without saying so, on drives that have no recycle
+/// bin: network shares, memory sticks and the like. Only fixed drives have one.
+#[cfg(windows)]
+fn has_recycle_bin(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::{Component, Prefix};
+
+    extern "system" {
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
+    const DRIVE_FIXED: u32 = 3;
+
+    let Ok(full) = fs::canonicalize(path) else {
+        return false;
+    };
+    let Some(Component::Prefix(prefix)) = full.components().next() else {
+        return false;
+    };
+    let letter = match prefix.kind() {
+        Prefix::Disk(l) | Prefix::VerbatimDisk(l) => l as char,
+        _ => return false,
+    };
+    let root: Vec<u16> = std::ffi::OsStr::new(&format!("{letter}:\\"))
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    // SAFETY: `root` is a NUL-terminated UTF-16 string that outlives the call.
+    unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
+}
+
+#[cfg(not(windows))]
+fn has_recycle_bin(_path: &Path) -> bool {
+    true
+}
+
 fn apply_one(
     from: &Path,
     mut to: PathBuf,
@@ -405,6 +455,7 @@ fn apply_one(
         && (to.exists()
             || (action == Action::Test
                 && report.done.iter().any(|c| same_ignoring_case(&c.to, &to))));
+    let mut replaced = false;
     if taken {
         match on_conflict {
             OnConflict::Skip => {
@@ -417,14 +468,15 @@ fn apply_one(
             OnConflict::Index => to = free_name(&to),
             OnConflict::Overwrite => {
                 if action != Action::Test {
-                    if let Err(e) = fs::remove_file(&to) {
+                    if let Err(reason) = discard(&to) {
                         report.failed.push(Failure {
                             path: from.to_path_buf(),
-                            reason: e.to_string(),
+                            reason,
                         });
                         return false;
                     }
                 }
+                replaced = true;
             }
         }
     }
@@ -448,6 +500,7 @@ fn apply_one(
             report.done.push(Change {
                 from: from.to_path_buf(),
                 to,
+                replaced,
             });
             true
         }
@@ -508,6 +561,7 @@ pub fn undo(id: Option<&str>) -> Result<UndoReport, Error> {
         id: entry.id.clone(),
         restored: 0,
         failed: Vec::new(),
+        in_trash: Vec::new(),
     };
     for change in entry.changes.iter().rev() {
         let result = (|| -> std::io::Result<()> {
@@ -533,7 +587,12 @@ pub fn undo(id: Option<&str>) -> Result<UndoReport, Error> {
             }
         })();
         match result {
-            Ok(()) => report.restored += 1,
+            Ok(()) => {
+                report.restored += 1;
+                if change.replaced && entry.action != Action::Test {
+                    report.in_trash.push(change.to.clone());
+                }
+            }
             Err(e) => report.failed.push(Failure {
                 path: change.to.clone(),
                 reason: e.to_string(),
@@ -592,6 +651,7 @@ mod tests {
         let change = |n: u32| Change {
             from: home.join(format!("old{n}.mkv")),
             to: home.join(format!("new{n}.mkv")),
+            replaced: false,
         };
         let mut journal = Journal::start(home, Action::Move).unwrap();
         journal.add(&change(1)).unwrap();
@@ -722,6 +782,64 @@ mod tests {
         let report = apply(&[item], Action::Test, OnConflict::Skip);
         assert_eq!(report.skipped.len(), 1);
         assert_eq!(fs::read(&to).unwrap(), b"old");
+    }
+
+    #[test]
+    fn a_replaced_file_goes_to_the_recycle_bin() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("new.txt");
+        let to = dir.path().join("Kept Name 7f3a.txt");
+        fs::write(&from, b"new").unwrap();
+        fs::write(&to, b"old").unwrap();
+        let item = Item {
+            source: from.clone(),
+            target: Some(to.clone()),
+            status: Status::Conflict,
+            detail: String::new(),
+            matched: String::new(),
+            group: String::new(),
+            follows: None,
+        };
+        let mut report = ApplyReport {
+            action: Action::Move,
+            done: Vec::new(),
+            skipped: Vec::new(),
+            failed: Vec::new(),
+            history_id: None,
+        };
+        let done = apply_one(
+            &item.source,
+            to.clone(),
+            Action::Move,
+            OnConflict::Overwrite,
+            &mut report,
+        );
+        if !done {
+            // No recycle bin here: then the old file must still be there.
+            assert_eq!(report.failed[0].reason, "no_trash");
+            assert_eq!(fs::read(&to).unwrap(), b"old");
+            return;
+        }
+        assert_eq!(fs::read(&to).unwrap(), b"new");
+        assert!(report.done[0].replaced);
+
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            let binned: Vec<_> = trash::os_limited::list()
+                .unwrap()
+                .into_iter()
+                .filter(|i| i.name == "Kept Name 7f3a.txt")
+                .collect();
+            assert!(!binned.is_empty());
+            let _ = trash::os_limited::purge_all(binned);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_network_share_has_no_recycle_bin() {
+        assert!(has_recycle_bin(&std::env::temp_dir()) || !std::env::temp_dir().exists());
+        assert!(!has_recycle_bin(Path::new(r"\localhost\C$\Windows")));
     }
 
     #[test]
