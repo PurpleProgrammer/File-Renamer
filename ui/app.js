@@ -94,8 +94,11 @@ async function start() {
 
   bind();
   buildRuleMenu();
-  show('movie');
+  show(MODES.includes(state.settings.last_view) ? state.settings.last_view : 'movie');
   if (window.MOCK?.autoload) addPaths(window.MOCK.autoload);
+  // Started from the Explorer menu: the folder is opened in the view used last.
+  const given = await invoke('startup_paths');
+  if (given.length) addPaths(given);
 }
 
 function dropZone() {
@@ -162,6 +165,17 @@ function bind() {
   $('sum-save').addEventListener('click', saveSums);
   $('sum-verify').addEventListener('click', verifySums);
 
+  $('set-menu').addEventListener('change', async () => {
+    const box = $('set-menu');
+    try {
+      await invoke('context_menu_set', { enabled: box.checked, label: t('menu.label') });
+      toast(t(box.checked ? 'toast.menu_on' : 'toast.menu_off'));
+    } catch (error) {
+      box.checked = !box.checked;
+      fail(error);
+    }
+  });
+
   $('settings-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     Object.assign(state.settings, {
@@ -197,6 +211,10 @@ function show(view) {
   for (const page of ['checksums', 'history', 'settings']) $(`view-${page}`).hidden = view !== page;
 
   if (isRename()) {
+    if (state.settings.last_view !== view) {
+      state.settings.last_view = view;
+      saveSettings(true);
+    }
     const online = view === 'movie' || view === 'series';
     document.querySelectorAll('.online-only').forEach((n) => (n.hidden = !online));
     $('template').value = state.settings.templates[view] || DEFAULT_TEMPLATE[view];
@@ -218,6 +236,10 @@ function show(view) {
     $('set-lang').value = state.settings.language || 'de';
     $('set-series').value = state.settings.series_source || 'tvmaze';
     $('set-ui').value = state.settings.ui_language || '';
+    invoke('context_menu_get').then((on) => {
+      $('set-menu-field').hidden = on === null;
+      $('set-menu').checked = on === true;
+    });
   } else if (view === 'checksums') {
     renderSums();
   }
