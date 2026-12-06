@@ -435,6 +435,7 @@ fn explain(detail: &str) -> String {
         "empty_name" => "the new name would be empty".into(),
         "target_exists" => "a file with the new name already exists".into(),
         "duplicate_target" => "several files would get this name".into(),
+        "video_conflict" => "the new name of its video is taken".into(),
         "unsure" => "uncertain match, see below".into(),
         "not_found" => "the source has nothing with this id".into(),
         other => other.to_string(),
