@@ -145,7 +145,53 @@ fn free_name(target: &Path) -> PathBuf {
     target.to_path_buf()
 }
 
+/// True when the folder lists the file with exactly this spelling.
+fn spelled_on_disk(path: &Path) -> bool {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    fs::read_dir(parent)
+        .map(|entries| entries.flatten().any(|e| e.file_name() == name))
+        .unwrap_or(false)
+}
+
+/// Renames by way of a temporary name and puts the file back if the second step fails.
+fn rename_via_temporary(from: &Path, to: &Path) -> std::io::Result<()> {
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let mut temporary = to.with_file_name(format!("{name}.renaming"));
+    let mut n = 1;
+    while temporary.exists() {
+        n += 1;
+        temporary = to.with_file_name(format!("{name}.renaming{n}"));
+    }
+    fs::rename(from, &temporary)?;
+    if let Err(e) = fs::rename(&temporary, to) {
+        let _ = fs::rename(&temporary, from);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Changes only upper and lower case of a name. Some network shares and drives
+/// accept such a rename and keep the old spelling, so the result is checked on
+/// disk and, if needed, reached through a temporary name.
+fn change_case(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::rename(from, to)?;
+    if spelled_on_disk(to) {
+        return Ok(());
+    }
+    rename_via_temporary(from, to)?;
+    if spelled_on_disk(to) {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("case_not_changed"))
+    }
+}
+
 fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    if from != to && from.parent() == to.parent() && same_ignoring_case(from, to) {
+        return change_case(from, to);
+    }
     match fs::rename(from, to) {
         Ok(()) => Ok(()),
         // Different drive: copy, then remove the original.
@@ -342,6 +388,31 @@ fn remove_empty_parents(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rename_that_only_changes_case_shows_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir
+            .path()
+            .join("INVINCIBLE s03e01 YOU'RE NOT LAUGHING NOW.mkv");
+        let to = dir
+            .path()
+            .join("Invincible s03e01 You're Not Laughing Now.mkv");
+        fs::write(&from, b"x").unwrap();
+        move_file(&from, &to).unwrap();
+        assert!(spelled_on_disk(&to));
+        assert!(!spelled_on_disk(&from));
+
+        // The way round a drive that ignores such a rename.
+        rename_via_temporary(&to, &from).unwrap();
+        assert!(spelled_on_disk(&from));
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(names.len(), 1, "no temporary file is left behind");
+    }
 
     #[test]
     fn portable_copy_keeps_its_data_next_to_the_program() {
