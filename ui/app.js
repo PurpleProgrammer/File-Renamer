@@ -4,14 +4,14 @@
 const MODES = ['movie', 'series', 'music', 'photo', 'general'];
 const DEFAULT_TEMPLATE = {
   movie: '{n}[ ({y})]',
-  series: '{n} - {s00e00}[ - {t}]',
+  series: '{n} - {S00E00}[ - {t}]',
   music: '{artist} - {title}',
   photo: '{date:%Y-%m-%d %H.%M.%S}',
   general: '{fn}',
 };
 const PLACEHOLDERS = {
   movie: ['{n}', '{y}', '{original}', '{fn}', '[ ({y})]', '{n|dots}'],
-  series: ['{n}', '{s00e00}', '{sxe}', '{t}', '{s:02}', '{e:02}', '{y}', '{airdate}', '/'],
+  series: ['{n}', '{S00E00}', '{s00e00}', '{sxe}', '{t}', '{s:02}', '{e:02}', '{y}', '{airdate}', '/'],
   music: ['{artist}', '{albumartist}', '{album}', '{title}', '{track:02}', '{disc}', '{year}', '{genre}', '/'],
   photo: ['{date:%Y-%m-%d %H.%M.%S}', '{date:%Y}', '{date:%m}', '{camera}', '{make}', '{fn}', '{i:03}', '/'],
   general: ['{fn}', '{i:03}', '{folder}', '{modified:%Y-%m-%d}', '{fn|lower}', '{fn|ascii}', '/'],

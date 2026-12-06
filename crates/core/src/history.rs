@@ -69,10 +69,31 @@ pub struct UndoReport {
 
 const MAX_ENTRIES: usize = 200;
 
-/// Folder for settings and history. `FILE_RENAMER_HOME` overrides the default.
+/// Marks a portable copy: with this file next to the program, settings and
+/// history stay in the folder `data` beside it and nothing is written elsewhere.
+pub const PORTABLE_MARKER: &str = "portable.txt";
+
+fn portable_dir(exe: &Path) -> Option<PathBuf> {
+    let folder = exe.parent()?;
+    folder
+        .join(PORTABLE_MARKER)
+        .is_file()
+        .then(|| folder.join("data"))
+}
+
+/// The data folder of a portable copy; `None` for an installed one.
+pub fn portable_home() -> Option<PathBuf> {
+    portable_dir(&std::env::current_exe().ok()?)
+}
+
+/// Folder for settings and history. `FILE_RENAMER_HOME` overrides everything;
+/// a portable copy uses its own folder, an installed one the user's settings folder.
 pub fn home() -> PathBuf {
     if let Some(dir) = std::env::var_os("FILE_RENAMER_HOME") {
         return PathBuf::from(dir);
+    }
+    if let Some(dir) = portable_home() {
+        return dir;
     }
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
@@ -315,5 +336,19 @@ fn remove_empty_parents(path: &Path) {
             Some(d) if fs::remove_dir(d).is_ok() => dir = d.parent(),
             _ => break,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portable_copy_keeps_its_data_next_to_the_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("file-renamer.exe");
+        assert_eq!(portable_dir(&exe), None);
+        fs::write(dir.path().join(PORTABLE_MARKER), "").unwrap();
+        assert_eq!(portable_dir(&exe), Some(dir.path().join("data")));
     }
 }

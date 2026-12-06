@@ -11,7 +11,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::async_runtime::spawn_blocking;
-use tauri::State;
+use tauri::{State, WebviewWindowBuilder};
 
 type Http = Arc<CachedHttp<UreqHttp>>;
 
@@ -122,6 +122,23 @@ fn main() {
             settings_set,
             app_info
         ])
+        .setup(|app| {
+            // The window is built here so that a portable copy can keep the
+            // browser data in its own folder as well.
+            let config = app
+                .config()
+                .app
+                .windows
+                .first()
+                .cloned()
+                .ok_or("no window in tauri.conf.json")?;
+            let mut window = WebviewWindowBuilder::from_config(app.handle(), &config)?;
+            if let Some(data) = history::portable_home() {
+                window = window.data_directory(data.join("webview"));
+            }
+            window.build()?;
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("File Renamer could not start");
 }
