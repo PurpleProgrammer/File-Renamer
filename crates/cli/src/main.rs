@@ -7,6 +7,8 @@ use file_renamer_core::history::{self, Action, OnConflict};
 use file_renamer_core::provider::{Source, UreqHttp};
 use file_renamer_core::rules::{CaseMode, Position, Rule};
 use file_renamer_core::settings;
+use file_renamer_core::watch::{self, Watch, Watcher};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -28,6 +30,8 @@ enum Command {
     /// Create or verify checksum files (SFV, MD5, SHA-1, SHA-256).
     #[command(subcommand)]
     Check(CheckCommand),
+    /// Watch folders and rename what arrives there. Runs until it is stopped (Ctrl+C).
+    Watch(WatchArgs),
     /// List past renames.
     History,
     /// Take back a rename; without an id, the most recent one.
@@ -82,6 +86,25 @@ enum AlgoArg {
     Md5,
     Sha1,
     Sha256,
+}
+
+#[derive(Args)]
+struct WatchArgs {
+    /// Folder to watch. Without one: the folders set up in the app.
+    folder: Option<PathBuf>,
+    /// What kind of files arrive there.
+    #[arg(short, long, value_enum, default_value = "movie")]
+    mode: ModeArg,
+    /// Target folder. Default: files stay where they are.
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// What to do with the files.
+    #[arg(short, long, value_enum, default_value = "move")]
+    action: ActionArg,
+    /// Seconds between two looks at the folder. A file is taken up once it
+    /// has not changed from one look to the next.
+    #[arg(long, default_value_t = 30)]
+    interval: u64,
 }
 
 #[derive(Args)]
@@ -190,6 +213,7 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<ExitCode, String> {
     match cli.command {
         Command::Rename(args) => rename(args),
+        Command::Watch(args) => watch(args),
         Command::Check(cmd) => check(cmd),
         Command::History => {
             let entries = history::load();
@@ -242,15 +266,133 @@ fn split_pair(text: &str) -> Result<(String, String), String> {
         .ok_or_else(|| format!("'{text}' needs the form FIND=WITH"))
 }
 
-fn rename(args: RenameArgs) -> Result<ExitCode, String> {
-    let saved = settings::load();
-    let mode = match args.mode {
+fn mode_of(arg: ModeArg) -> Mode {
+    match arg {
         ModeArg::Movie => Mode::Movie,
         ModeArg::Series => Mode::Series,
         ModeArg::Music => Mode::Music,
         ModeArg::Photo => Mode::Photo,
         ModeArg::General => Mode::General,
+    }
+}
+
+fn action_of(arg: ActionArg) -> Action {
+    match arg {
+        ActionArg::Move => Action::Move,
+        ActionArg::Copy => Action::Copy,
+        ActionArg::Hardlink => Action::Hardlink,
+        ActionArg::Symlink => Action::Symlink,
+        ActionArg::Test => Action::Test,
+    }
+}
+
+fn watch(args: WatchArgs) -> Result<ExitCode, String> {
+    let given = match args.folder {
+        Some(folder) => {
+            let mode = mode_of(args.mode);
+            if mode == Mode::General {
+                return Err("Watching needs a mode: movie, series, music or photo.".into());
+            }
+            let action = action_of(args.action);
+            if action == Action::Test {
+                return Err("A watched folder cannot be a test run.".into());
+            }
+            let folder = absolute(&[folder]).remove(0);
+            if !folder.is_dir() {
+                return Err(format!("{} is not a folder.", folder.display()));
+            }
+            Some(Watch {
+                folder,
+                mode,
+                output: args.output.map(|o| absolute(&[o]).remove(0)),
+                action,
+                enabled: true,
+            })
+        }
+        None => None,
     };
+    let Some(_claim) = watch::claim() else {
+        return Err(
+            "The folders are being watched already, by the app or another command line.".into(),
+        );
+    };
+    let http = UreqHttp::default();
+    let mut watcher = Watcher::load();
+    // What was said already, so that each look does not repeat it.
+    let mut said: HashSet<(PathBuf, String)> = HashSet::new();
+    let mut started = false;
+    loop {
+        let mut saved = settings::load();
+        if let Ok(key) = std::env::var("TMDB_API_KEY") {
+            if !key.is_empty() {
+                saved.tmdb_key = key;
+            }
+        }
+        let watches: Vec<Watch> = match &given {
+            Some(watch) => vec![watch.clone()],
+            None => saved
+                .watches
+                .iter()
+                .filter(|w| w.enabled)
+                .cloned()
+                .collect(),
+        };
+        if watches.is_empty() {
+            return Err(
+                "No folders to watch. Name one, or set them up in the app's settings.".into(),
+            );
+        }
+        if !started {
+            for watch in &watches {
+                println!("Watching {}", watch.folder.display());
+            }
+            started = true;
+        }
+        for watch in &watches {
+            let pass = watcher.pass(watch, &saved, &http);
+            for change in &pass.done {
+                println!(
+                    "  {}
+    -> {}",
+                    name(&change.from),
+                    change.to.display()
+                );
+            }
+            if let Some(id) = &pass.history_id {
+                println!("  Take it back with: file-renamer undo {id}");
+            }
+            for waiting in &pass.waiting {
+                if said.insert((waiting.path.clone(), waiting.reason.clone())) {
+                    let reason = match waiting.reason.as_str() {
+                        "unsure" => {
+                            "uncertain match; choose it in the app or with `file-renamer rename`"
+                                .to_string()
+                        }
+                        other => explain(other),
+                    };
+                    println!(
+                        "  {}
+    left as it is: {reason}",
+                        waiting.path.display()
+                    );
+                }
+            }
+            let trouble = (watch.folder.clone(), pass.error.clone());
+            if !pass.error.is_empty() && said.insert(trouble) {
+                let reason = match pass.error.as_str() {
+                    "folder_missing" => "the folder is not there".to_string(),
+                    other => explain(other),
+                };
+                eprintln!("  {}: {reason}", watch.folder.display());
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(args.interval.max(1)));
+    }
+}
+
+fn rename(args: RenameArgs) -> Result<ExitCode, String> {
+    let saved = settings::load();
+    let mode = mode_of(args.mode);
     let mode_key = format!("{mode:?}").to_lowercase();
 
     let mut rules: Vec<Rule> = match &args.rules {
@@ -345,14 +487,7 @@ fn rename(args: RenameArgs) -> Result<ExitCode, String> {
     print_preview(&items);
     print_unsure(&plan.groups, &items);
 
-    let action = match args.action {
-        Some(ActionArg::Move) => Action::Move,
-        Some(ActionArg::Copy) => Action::Copy,
-        Some(ActionArg::Hardlink) => Action::Hardlink,
-        Some(ActionArg::Symlink) => Action::Symlink,
-        Some(ActionArg::Test) => Action::Test,
-        None => saved.action,
-    };
+    let action = args.action.map_or(saved.action, action_of);
     let on_conflict = match args.conflict {
         Some(ConflictArg::Skip) => OnConflict::Skip,
         Some(ConflictArg::Overwrite) => OnConflict::Overwrite,

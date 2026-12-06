@@ -319,6 +319,16 @@ fn symlink(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// Carries out the preview. Only items with a target that are `Ok` or `Conflict` are touched.
 pub fn apply(items: &[Item], action: Action, on_conflict: OnConflict) -> ApplyReport {
+    apply_in(&home(), items, action, on_conflict)
+}
+
+/// [`apply`] with the history kept in `home`.
+pub(crate) fn apply_in(
+    home: &Path,
+    items: &[Item],
+    action: Action,
+    on_conflict: OnConflict,
+) -> ApplyReport {
     let mut report = ApplyReport {
         action,
         done: Vec::new(),
@@ -326,10 +336,9 @@ pub fn apply(items: &[Item], action: Action, on_conflict: OnConflict) -> ApplyRe
         failed: Vec::new(),
         history_id: None,
     };
-    let home = home();
     // Without a journal the run still works; it then relies on its end alone.
     let mut journal = (action != Action::Test)
-        .then(|| Journal::start(&home, action).ok())
+        .then(|| Journal::start(home, action).ok())
         .flatten();
     // Videos first: a subtitle goes where its video went, or stays with it.
     let (leaders, followers): (Vec<&Item>, Vec<&Item>) =
@@ -364,7 +373,7 @@ pub fn apply(items: &[Item], action: Action, on_conflict: OnConflict) -> ApplyRe
         outcomes.insert(&item.source, actual.map(|to| (planned.as_path(), to)));
     }
     if action != Action::Test && !report.done.is_empty() {
-        report.history_id = record(action, &report.done).ok();
+        report.history_id = record(home, action, &report.done).ok();
     }
     // Kept if the history could not be written: the next start reads it.
     if let Some(journal) = journal {
@@ -514,9 +523,9 @@ fn apply_one(
     }
 }
 
-pub fn record(action: Action, changes: &[Change]) -> Result<String, Error> {
+fn record(home: &Path, action: Action, changes: &[Change]) -> Result<String, Error> {
     let time = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
-    push_entry(&home(), time, action, changes)
+    push_entry(home, time, action, changes)
 }
 
 fn push_entry(

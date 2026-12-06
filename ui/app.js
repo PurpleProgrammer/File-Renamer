@@ -41,6 +41,8 @@ const state = {
   busy: false,
   previewRun: 0,
   sums: { files: [], rows: [], verify: null },
+  // What the last look at each watched folder did.
+  watched: [],
 };
 
 const $ = (id) => document.getElementById(id);
@@ -71,6 +73,7 @@ async function start() {
       dropZone()?.classList.remove('over');
       addPaths(event.payload.paths || []);
     });
+    listen('watch', (event) => watched(event.payload || []));
   } else {
     // Opened in a browser: use sample data so the interface can be tried without the app.
     await new Promise((resolve, reject) => {
@@ -176,6 +179,16 @@ function bind() {
     }
   });
 
+  $('watch-add').addEventListener('click', async () => {
+    const folder = await dialog.open({ directory: true });
+    if (!folder) return;
+    const watches = state.settings.watches || (state.settings.watches = []);
+    if (watches.some((w) => w.folder === folder)) return;
+    watches.push({ folder, mode: MODES.includes(state.settings.last_view) && state.settings.last_view !== 'general' ? state.settings.last_view : 'movie', output: null, action: 'move', enabled: true });
+    await saveSettings(false);
+    renderWatches();
+  });
+
   $('settings-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     Object.assign(state.settings, {
@@ -240,6 +253,11 @@ function show(view) {
       $('set-menu-field').hidden = on === null;
       $('set-menu').checked = on === true;
     });
+    renderWatches();
+    invoke('watch_status').then((passes) => {
+      state.watched = passes || [];
+      renderWatches();
+    });
   } else if (view === 'checksums') {
     renderSums();
   }
@@ -295,6 +313,125 @@ async function addPaths(paths) {
 }
 
 const unique = (list) => [...new Set(list)];
+
+// ---------- Watched folders ----------
+
+/// The app has looked through the watched folders.
+function watched(passes) {
+  state.watched = passes;
+  if (state.view === 'settings') renderWatches();
+  const done = passes.filter((p) => p.done.length);
+  if (!done.length) return;
+  const n = done.reduce((sum, p) => sum + p.done.length, 0);
+  for (const pass of done) {
+    if (pass.done.some((c) => c.from === c.to)) continue;
+    const moved = new Map(pass.done.map((c) => [c.from, c.to]));
+    for (const mode of MODES) state.files[mode] = state.files[mode].map((f) => moved.get(f) || f);
+  }
+  toast(t('toast.watch', { n }), done.length === 1 ? done[0].history_id : null);
+  if (isRename()) refresh();
+  else if (state.view === 'history') renderHistory();
+}
+
+function renderWatches() {
+  const box = $('watch-list');
+  box.replaceChildren();
+  const watches = state.settings.watches || [];
+  const save = async () => {
+    await saveSettings(false);
+    renderWatches();
+  };
+  const select = (options, value, label, change) => {
+    const node = el('select');
+    node.setAttribute('aria-label', label);
+    for (const [key, text] of options) {
+      const option = el('option', null, text);
+      option.value = key;
+      node.append(option);
+    }
+    node.value = value;
+    node.addEventListener('change', () => change(node.value));
+    return node;
+  };
+  watches.forEach((watch, index) => {
+    const card = el('div', 'watch');
+    card.append(el('div', 'watch-path', watch.folder));
+
+    const row = el('div', 'watch-row');
+    const on = el('label', 'check');
+    const box2 = el('input');
+    box2.type = 'checkbox';
+    box2.checked = watch.enabled !== false;
+    box2.addEventListener('change', () => {
+      watch.enabled = box2.checked;
+      save();
+    });
+    on.append(box2, el('span', null, t('watch.on')));
+    row.append(on);
+    row.append(
+      select(['movie', 'series', 'music', 'photo'].map((m) => [m, t(`nav.${m}`)]), watch.mode, t('watch.mode'), (value) => {
+        watch.mode = value;
+        save();
+      }),
+      select(['move', 'copy', 'hardlink'].map((a) => [a, t(`action.${a}`)]), watch.action, t('watch.action'), (value) => {
+        watch.action = value;
+        save();
+      }),
+    );
+    const target = el('button', 'btn small', watch.output ? t('output.set', { name: baseName(watch.output) }) : t('output.same'));
+    target.type = 'button';
+    target.title = watch.output ? `${watch.output}\n${t('output.reset')}: Shift` : '';
+    target.addEventListener('click', async (event) => {
+      if (event.shiftKey) watch.output = null;
+      else watch.output = (await dialog.open({ directory: true })) || null;
+      save();
+    });
+    row.append(target, el('span', 'spacer'));
+    const remove = el('button', 'btn small', t('watch.remove'));
+    remove.type = 'button';
+    remove.addEventListener('click', () => {
+      watches.splice(index, 1);
+      save();
+    });
+    row.append(remove);
+    card.append(row);
+
+    const pass = (state.watched || []).find((p) => p.folder === watch.folder);
+    const line = el('div', 'watch-state');
+    if (watch.enabled === false) {
+      line.textContent = t('watch.off');
+    } else if (!pass) {
+      line.textContent = t('watch.soon');
+    } else if (pass.error && pass.error !== 'offline') {
+      line.classList.add('bad');
+      const known = ['folder_missing', 'missing_api_key', 'api_key_rejected', 'rate_limited'].includes(pass.error);
+      line.textContent = known ? t(`watch.error.${pass.error}`) : pass.error;
+    } else if (pass.waiting.length) {
+      line.classList.add('attention');
+      line.append(el('span', null, t('watch.waiting', { n: pass.waiting.length })));
+      line.title = pass.waiting.map((w) => `${baseName(w.path)}: ${explain(w.reason)}`).join('\n');
+      const open = el('button', 'btn small', t('watch.open'));
+      open.type = 'button';
+      open.addEventListener('click', () => {
+        show(watch.mode);
+        // What is confirmed there goes where the watched folder sends its files.
+        state.output = watch.output || null;
+        $('action').value = watch.action;
+        renderOutput();
+        addPaths(pass.waiting.map((w) => w.path));
+      });
+      line.append(open);
+    } else if (pass.error === 'offline') {
+      line.textContent = t('watch.error.offline');
+    } else if (pass.arriving) {
+      line.textContent = t('watch.arriving', { n: pass.arriving });
+    } else {
+      line.textContent = t('watch.idle');
+    }
+    card.append(line);
+    box.append(card);
+  });
+}
 
 // ---------- Preview ----------
 
