@@ -30,6 +30,28 @@ mod windows {
         }
     }
 
+    const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    const RUN_NAME: &str = "FileRenamer";
+
+    /// True when Windows starts this copy of the program at sign-in.
+    pub fn autostart() -> bool {
+        let Ok(exe) = program() else { return false };
+        reg(&["query", RUN_KEY, "/v", RUN_NAME])
+            .is_ok_and(|out| out.to_lowercase().contains(&exe.to_lowercase()))
+    }
+
+    pub fn set_autostart(enabled: bool) -> Result<(), String> {
+        if !enabled {
+            if reg(&["query", RUN_KEY, "/v", RUN_NAME]).is_ok() {
+                reg(&["delete", RUN_KEY, "/v", RUN_NAME, "/f"])?;
+            }
+            return Ok(());
+        }
+        let command = format!("\"{}\" {}", program()?, super::HIDDEN);
+        reg(&["add", RUN_KEY, "/v", RUN_NAME, "/d", &command, "/f"])?;
+        Ok(())
+    }
+
     fn program() -> Result<String, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         Ok(exe.to_string_lossy().into_owned())
@@ -69,6 +91,35 @@ mod windows {
             ])?;
         }
         Ok(())
+    }
+}
+
+/// Started with this argument the app shows no window, only its icon beside
+/// the clock.
+pub const HIDDEN: &str = "--hidden";
+
+/// Whether the app starts when the user signs in; `None` where this program
+/// cannot arrange that.
+pub fn autostart() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        Some(windows::autostart())
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+pub fn set_autostart(enabled: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::set_autostart(enabled)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Err("unsupported".into())
     }
 }
 
