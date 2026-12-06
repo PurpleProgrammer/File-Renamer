@@ -81,6 +81,14 @@ file-renamer config set tmdb-key DEIN_SCHLUESSEL
 
 Für Filme braucht File Renamer deinen eigenen Schlüssel: Konto auf themoviedb.org anlegen, dann Einstellungen, API. Der Schlüssel wird nur lokal in den Einstellungen gespeichert. Dieses Produkt nutzt die TMDb-API, ist aber nicht von TMDb unterstützt oder zertifiziert.
 
+## Portable Version
+
+Für Windows gibt es neben den Installern ein ZIP (`File.Renamer_…_x64-portable.zip`). Entpacken, `File Renamer.exe` starten, fertig; installiert wird nichts. Im Ordner liegt auch das Kommandozeilenwerkzeug `file-renamer.exe`.
+
+Die Datei `portable.txt` neben dem Programm schaltet den portablen Betrieb ein: Einstellungen, Verlauf und die Daten der Oberfläche liegen dann im Unterordner `data`. Der Ordner muss deshalb beschreibbar sein, also nicht unter `C:\Program Files` liegen. Voraussetzung ist die WebView2-Laufzeit von Microsoft, die bei Windows 11 und aktuellem Windows 10 dabei ist.
+
+Unter Linux läuft das AppImage ohne Installation, unter macOS die App aus dem `.app.tar.gz`.
+
 ## Selbst bauen
 
 Voraussetzung: [Rust](https://rustup.rs) und Node.js. Unter Linux zusätzlich die [Tauri-Bibliotheken](https://tauri.app/start/prerequisites/).
