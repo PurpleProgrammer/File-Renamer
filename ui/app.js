@@ -755,7 +755,9 @@ async function go() {
       const moved = new Map(report.done.map((c) => [c.from, c.to]));
       state.files[mode] = state.files[mode].map((f) => moved.get(f) || f);
     }
-    if (report.failed.length || report.skipped.length) {
+    if (report.failed.some((f) => f.reason === 'no_trash')) {
+      toast(t('toast.no_trash', { n, f: report.failed.length }), report.history_id, true);
+    } else if (report.failed.length || report.skipped.length) {
       toast(t('toast.partial', { n, s: report.skipped.length, f: report.failed.length }), report.history_id, true);
     } else if (action === 'test') {
       toast(t('toast.test', { n }));
@@ -779,6 +781,7 @@ async function undo(id) {
       for (const mode of MODES) state.files[mode] = state.files[mode].map((f) => back.get(f) || f);
     }
     if (report.failed.length) toast(t('toast.undo_failed', { n: report.restored, f: report.failed.length }), null, true);
+    else if (report.in_trash && report.in_trash.length) toast(t('toast.undone_trash', { n: report.restored, r: report.in_trash.length }));
     else toast(t('toast.undone', { n: report.restored }));
   } catch (error) {
     fail(error);
