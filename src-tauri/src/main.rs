@@ -9,11 +9,13 @@ use file_renamer_core::engine::{self, Item, Mode, Plan, Request};
 use file_renamer_core::history::{self, Action, ApplyReport, Entry, OnConflict, UndoReport};
 use file_renamer_core::provider::{CachedHttp, UreqHttp};
 use file_renamer_core::settings::{self, Settings};
+use file_renamer_core::watch::{self, Pass, Watcher};
 use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tauri::async_runtime::spawn_blocking;
-use tauri::{State, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, State, WebviewWindowBuilder};
 
 type Http = Arc<CachedHttp<UreqHttp>>;
 
@@ -46,8 +48,15 @@ async fn apply(
     items: Vec<Item>,
     action: Action,
     on_conflict: OnConflict,
+    handled: State<'_, Handled>,
 ) -> Result<ApplyReport, String> {
-    blocking(move || history::apply(&items, action, on_conflict)).await
+    let report = blocking(move || history::apply(&items, action, on_conflict)).await?;
+    // A copy or link leaves the original where it is. In a watched folder it
+    // would go on waiting for the user, who has just dealt with it.
+    if let Ok(mut handled) = handled.lock() {
+        handled.extend(report.done.iter().map(|change| change.from.clone()));
+    }
+    Ok(report)
 }
 
 #[tauri::command]
@@ -127,10 +136,75 @@ async fn context_menu_set(enabled: bool, label: String) -> Result<(), String> {
     blocking(move || shell::set_context_menu(enabled, &label)).await?
 }
 
+/// What the last look at each watched folder did.
+type Watching = Arc<Mutex<Vec<Pass>>>;
+
+/// Files the user has renamed, copied or linked by hand since the last look.
+type Handled = Arc<Mutex<Vec<PathBuf>>>;
+
+/// Seconds between two looks at the watched folders. A file is taken up once
+/// it has not changed from one look to the next.
+const WATCH_SECONDS: u64 = 30;
+
+#[tauri::command]
+fn watch_status(watching: State<'_, Watching>) -> Vec<Pass> {
+    watching.lock().map(|w| w.clone()).unwrap_or_default()
+}
+
+/// Looks through the watched folders for as long as the app runs.
+fn watch_folders(app: AppHandle, watching: Watching, handled: Handled) {
+    std::thread::spawn(move || {
+        // Not the remembering one: a series gets new episodes over the days.
+        let http = UreqHttp::default();
+        let mut claim = None;
+        let mut watcher: Option<Watcher> = None;
+        let mut pause = Duration::from_secs(3);
+        loop {
+            std::thread::sleep(pause);
+            pause = Duration::from_secs(WATCH_SECONDS);
+            let settings = settings::load();
+            let watches: Vec<_> = settings.watches.iter().filter(|w| w.enabled).collect();
+            if watches.is_empty() {
+                claim = None;
+                if let Ok(mut handled) = handled.lock() {
+                    handled.clear();
+                }
+                continue;
+            }
+            if claim.is_none() {
+                // Another File Renamer is watching; it may end, so ask again.
+                claim = watch::claim();
+                if claim.is_none() {
+                    continue;
+                }
+            }
+            let watcher = watcher.get_or_insert_with(Watcher::load);
+            let by_hand = handled.lock().map(|mut h| std::mem::take(&mut *h));
+            for path in by_hand.unwrap_or_default() {
+                watcher.handled(&path);
+            }
+            let passes: Vec<Pass> = watches
+                .iter()
+                .map(|watch| watcher.pass(watch, &settings, &http))
+                .collect();
+            if let Ok(mut last) = watching.lock() {
+                *last = passes.clone();
+            }
+            let _ = app.emit("watch", &passes);
+        }
+    });
+}
+
 fn main() {
+    let watching = Watching::default();
+    let watching_thread = watching.clone();
+    let handled = Handled::default();
+    let handled_thread = handled.clone();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage::<Http>(Arc::new(CachedHttp::new(UreqHttp::default())))
+        .manage::<Watching>(watching)
+        .manage::<Handled>(handled)
         .invoke_handler(tauri::generate_handler![
             expand,
             preview,
@@ -145,7 +219,8 @@ fn main() {
             app_info,
             startup_paths,
             context_menu_get,
-            context_menu_set
+            context_menu_set,
+            watch_status
         ])
         .setup(|app| {
             // The window is built here so that a portable copy can keep the
@@ -162,6 +237,7 @@ fn main() {
                 window = window.data_directory(data.join("webview"));
             }
             window.build()?;
+            watch_folders(app.handle().clone(), watching_thread, handled_thread);
             Ok(())
         })
         .run(tauri::generate_context!())
