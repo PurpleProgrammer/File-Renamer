@@ -41,6 +41,9 @@ fn apply_and_undo_roundtrip() {
         language: "en".into(),
         api_key: None,
         query: None,
+        id: None,
+        picks: Default::default(),
+        trust: false,
     };
     let items = preview(&req, &NoHttp).unwrap();
     assert!(items.iter().all(|i| i.status == Status::Ok));

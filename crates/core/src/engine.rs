@@ -4,13 +4,13 @@ use crate::media::{self, AUDIO_EXT, PHOTO_EXT, SUBTITLE_EXT, VIDEO_EXT};
 use crate::parse::{
     normalize, parse_name, parse_series_name, similarity, tidy_title, title_within, ParsedName,
 };
-use crate::provider::{Episode, Http, Lookup, Movie, Series, Source};
+use crate::provider::{fit, Episode, Http, Lookup, Movie, Series, Source};
 use crate::rules::{self, Rule};
 use crate::template::{Template, Value, Values};
 use crate::Error;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -66,6 +66,26 @@ pub struct Request {
     /// Overrides the title read from the file names (movies and series).
     #[serde(default)]
     pub query: Option<String>,
+    /// The film or series with this id at the source, for all files.
+    #[serde(default)]
+    pub id: Option<u64>,
+    /// Matches chosen by hand, by the key of their [`Group`].
+    #[serde(default)]
+    pub picks: HashMap<String, Pick>,
+    /// Rename uncertain matches without having them confirmed.
+    #[serde(default)]
+    pub trust: bool,
+}
+
+/// What the user decided for a group of files.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Pick {
+    /// The film or series to take. Also confirms an uncertain match.
+    #[serde(default)]
+    pub id: Option<u64>,
+    /// Search for this title instead of the one read from the names.
+    #[serde(default)]
+    pub query: Option<String>,
 }
 
 fn default_language() -> String {
@@ -79,6 +99,9 @@ pub enum Status {
     Unchanged,
     Conflict,
     NoMatch,
+    /// Several films or series fit about equally well. The new name is the
+    /// best guess; it is not applied until the match is confirmed.
+    Unsure,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -90,6 +113,61 @@ pub struct Item {
     pub detail: String,
     /// What the file was matched to, e.g. "Dune (2021)".
     pub matched: String,
+    /// Key of the [`Group`] the file belongs to; empty without online lookup.
+    #[serde(default)]
+    pub group: String,
+}
+
+/// A film or series that a group of files may be.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Choice {
+    pub id: u64,
+    pub title: String,
+    pub year: Option<i32>,
+    /// The original title or another name, where it differs from the title.
+    pub other: String,
+    /// Where a series comes from, e.g. "BBC One, GB".
+    pub note: String,
+}
+
+/// Files that share a title and therefore a match: all episodes of "Dark" with
+/// their subtitles. A choice is made once for the whole group.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    /// Stays the same when another match is picked, so a pick finds its group.
+    pub key: String,
+    /// The title that was searched for.
+    pub title: String,
+    /// What the source found, best first.
+    pub choices: Vec<Choice>,
+    pub chosen: Option<u64>,
+    /// Another choice fits about as well as the chosen one.
+    pub unsure: bool,
+}
+
+/// The preview with the matches it rests on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Plan {
+    pub items: Vec<Item>,
+    pub groups: Vec<Group>,
+}
+
+/// How many results a group lists.
+const CHOICES: usize = 10;
+/// A result this close to the best one is a rival: the match is uncertain.
+/// The margin leaves "Breaking Band" out for "Breaking Bad".
+const RIVAL_MARGIN: f64 = 0.05;
+/// A namesake needs at least a tenth of the ratings at TMDb to be a rival ...
+const RIVAL_VOTES: u64 = 10;
+/// ... or a weight at TVmaze that is at most this much lower.
+const RIVAL_WEIGHT: u64 = 10;
+
+/// Whether a namesake is known well enough to be meant instead of the best match.
+fn known_as_well(source: Source, other: u64, best: u64) -> bool {
+    match source {
+        Source::Tmdb => other * RIVAL_VOTES >= best,
+        Source::Tvmaze => other + RIVAL_WEIGHT >= best,
+    }
 }
 
 static SUB_LANG: LazyLock<Regex> = LazyLock::new(|| {
@@ -169,9 +247,18 @@ struct Work {
     suffix: String,
     matched: String,
     problem: Option<String>,
+    /// Key of the group; empty without online lookup.
+    group: String,
+    /// The match chosen by hand.
+    pin: Option<u64>,
 }
 
 pub fn preview(req: &Request, http: &dyn Http) -> Result<Vec<Item>, Error> {
+    plan(req, http).map(|plan| plan.items)
+}
+
+/// The preview together with the matches the user can choose from.
+pub fn plan(req: &Request, http: &dyn Http) -> Result<Plan, Error> {
     let template_src = req
         .template
         .as_deref()
@@ -188,9 +275,10 @@ pub fn preview(req: &Request, http: &dyn Http) -> Result<Vec<Item>, Error> {
         .map(|(i, path)| base_work(path, i, req))
         .collect();
 
+    let mut groups = Vec::new();
     match req.mode {
-        Mode::Movie => lookup_movies(req, http, &mut works),
-        Mode::Series => lookup_series(req, http, &mut works),
+        Mode::Movie => groups = lookup_movies(req, http, &mut works),
+        Mode::Series => groups = lookup_series(req, http, &mut works),
         Mode::Music => {
             for (work, path) in works.iter_mut().zip(&req.files) {
                 match media::music_values(path, &mut work.values) {
@@ -223,6 +311,7 @@ pub fn preview(req: &Request, http: &dyn Http) -> Result<Vec<Item>, Error> {
             status: Status::NoMatch,
             detail: String::new(),
             matched: work.matched.clone(),
+            group: work.group.clone(),
         };
         if let Some(problem) = &work.problem {
             item.detail = problem.clone();
@@ -270,7 +359,20 @@ pub fn preview(req: &Request, http: &dyn Http) -> Result<Vec<Item>, Error> {
     }
 
     mark_conflicts(&mut items);
-    Ok(items)
+    if !req.trust {
+        let unsure: HashSet<&str> = groups
+            .iter()
+            .filter(|g| g.unsure)
+            .map(|g| g.key.as_str())
+            .collect();
+        for item in items.iter_mut() {
+            if item.status == Status::Ok && unsure.contains(item.group.as_str()) {
+                item.status = Status::Unsure;
+                item.detail = "unsure".into();
+            }
+        }
+    }
+    Ok(Plan { items, groups })
 }
 
 fn base_work(path: &Path, index: usize, req: &Request) -> Work {
@@ -321,12 +423,36 @@ fn base_work(path: &Path, index: usize, req: &Request) -> Work {
         parsed.title = q.to_string();
         parsed.year = None;
     }
+    let mut group = String::new();
+    let mut pin = None;
+    if matches!(req.mode, Mode::Movie | Mode::Series) {
+        // The key comes from the names alone, before any pick changes the title.
+        group = match parsed.year {
+            Some(y) => format!("{}|{y}", normalize(&parsed.title)),
+            None => normalize(&parsed.title),
+        };
+        pin = req.id;
+        if let Some(pick) = req.picks.get(&group) {
+            if let Some(q) = pick
+                .query
+                .as_deref()
+                .map(str::trim)
+                .filter(|q| !q.is_empty())
+            {
+                parsed.title = q.to_string();
+                parsed.year = None;
+            }
+            pin = pick.id.or(pin);
+        }
+    }
     Work {
         values,
         parsed,
         suffix,
         matched: String::new(),
         problem: None,
+        group,
+        pin,
     }
 }
 
@@ -399,18 +525,82 @@ fn lookup<'a>(req: &Request, http: &'a dyn Http) -> Lookup<'a> {
     }
 }
 
-fn lookup_movies(req: &Request, http: &dyn Http, works: &mut [Work]) {
+fn movie_score(movie: &Movie, parsed: &ParsedName) -> f64 {
+    let title = &parsed.title;
+    let likeness = similarity(&movie.title, title).max(similarity(&movie.original_title, title));
+    fit(likeness, parsed.year, movie.year)
+}
+
+/// What was found for the films of one title.
+struct MovieGroup {
+    title: String,
+    list: Vec<Movie>,
+    chosen: Result<Option<Movie>, String>,
+    unsure: bool,
+}
+
+fn find_movie(lookup: &Lookup, parsed: &ParsedName, pin: Option<u64>) -> MovieGroup {
+    let title = parsed.title.clone();
+    let searched = lookup
+        .search_movie(&parsed.title, parsed.year)
+        .map_err(|e| error_code(&e));
+    let Some(id) = pin else {
+        return match searched {
+            Err(code) => MovieGroup {
+                title,
+                list: Vec::new(),
+                chosen: Err(code),
+                unsure: false,
+            },
+            Ok(list) => {
+                let mut fitting = list.iter().filter(|m| movie_fits(m, parsed));
+                let chosen = fitting.next().cloned();
+                // "Dune" without a year is the film of 1984 as well as that of 2021.
+                let unsure = chosen.as_ref().is_some_and(|best| {
+                    fitting.any(|m| {
+                        movie_score(m, parsed) + RIVAL_MARGIN >= movie_score(best, parsed)
+                            && known_as_well(lookup.source, m.votes, best.votes)
+                    })
+                });
+                MovieGroup {
+                    title,
+                    list,
+                    chosen: Ok(chosen),
+                    unsure,
+                }
+            }
+        };
+    };
+    // The search only fills the list here; the chosen film is taken either way.
+    let mut list = searched.unwrap_or_default();
+    let chosen = match list.iter().find(|m| m.id == id).cloned() {
+        Some(movie) => Ok(Some(movie)),
+        None => lookup
+            .movie(id)
+            .map(|movie| {
+                list.insert(0, movie.clone());
+                Some(movie)
+            })
+            .map_err(|e| error_code(&e)),
+    };
+    MovieGroup {
+        title,
+        list,
+        chosen,
+        unsure: false,
+    }
+}
+
+fn lookup_movies(req: &Request, http: &dyn Http, works: &mut [Work]) -> Vec<Group> {
     let lookup = lookup(req, http);
-    let mut cache: HashMap<(String, Option<i32>), Result<Option<Movie>, String>> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    let mut cache: HashMap<String, MovieGroup> = HashMap::new();
     for work in works.iter_mut() {
-        let key = (normalize(&work.parsed.title), work.parsed.year);
-        let found = cache.entry(key).or_insert_with(|| {
-            lookup
-                .search_movie(&work.parsed.title, work.parsed.year)
-                .map(|list| list.into_iter().find(|m| movie_fits(m, &work.parsed)))
-                .map_err(|e| error_code(&e))
+        let found = cache.entry(work.group.clone()).or_insert_with(|| {
+            order.push(work.group.clone());
+            find_movie(&lookup, &work.parsed, work.pin)
         });
-        match found {
+        match &found.chosen {
             Ok(Some(movie)) => {
                 work.values
                     .insert("n".into(), Value::text(movie.title.clone()));
@@ -427,6 +617,33 @@ fn lookup_movies(req: &Request, http: &dyn Http, works: &mut [Work]) {
             Err(code) => work.problem = Some(code.clone()),
         }
     }
+    order
+        .into_iter()
+        .filter_map(|key| {
+            let found = cache.remove(&key)?;
+            Some(Group {
+                key,
+                title: found.title,
+                choices: found
+                    .list
+                    .iter()
+                    .take(CHOICES)
+                    .map(|m| Choice {
+                        id: m.id,
+                        title: m.title.clone(),
+                        year: m.year,
+                        other: Some(&m.original_title)
+                            .filter(|o| **o != m.title)
+                            .cloned()
+                            .unwrap_or_default(),
+                        note: String::new(),
+                    })
+                    .collect(),
+                chosen: found.chosen.ok().flatten().map(|m| m.id),
+                unsure: found.unsure,
+            })
+        })
+        .collect()
 }
 
 /// A series that may be meant, with its episodes once they were needed.
@@ -493,61 +710,121 @@ fn find_episodes(
     (!hits.is_empty()).then_some((season, number, last, hits))
 }
 
-fn lookup_series(req: &Request, http: &dyn Http, works: &mut [Work]) {
+/// What was found for the files of one series title.
+struct SeriesGroup {
+    title: String,
+    list: Vec<Series>,
+    candidates: Result<Vec<Candidate>, String>,
+    /// The series the first file was matched to.
+    chosen: Option<u64>,
+    unsure: bool,
+}
+
+fn find_series(lookup: &Lookup, parsed: &ParsedName, pin: Option<u64>) -> SeriesGroup {
+    let title = parsed.title.clone();
+    let searched = lookup
+        .search_series(&parsed.title, parsed.year)
+        .map_err(|e| error_code(&e));
+    let candidate = |series: Series| Candidate {
+        series,
+        episodes: None,
+    };
+    let Some(id) = pin else {
+        let found = match searched {
+            Ok(found) => found,
+            Err(code) => {
+                return SeriesGroup {
+                    title,
+                    list: Vec::new(),
+                    candidates: Err(code),
+                    chosen: None,
+                    unsure: false,
+                }
+            }
+        };
+        // The best match, and series of the same name in case it lacks the
+        // episode: "One Piece" is a short new series and a very long old one.
+        let mut list: Vec<Series> = Vec::new();
+        for series in &found {
+            let likeness = series.likeness(&parsed.title);
+            let fits = if list.is_empty() {
+                likeness >= 0.5
+            } else {
+                likeness >= NAMESAKE_LIKENESS
+            };
+            if !fits {
+                break;
+            }
+            list.push(series.clone());
+            if list.len() > NAMESAKES {
+                break;
+            }
+        }
+        let score = |s: &Series| fit(s.likeness(&parsed.title), parsed.year, s.year);
+        // With a year in the name, "Doctor Who (2005)" has no rival in the one of 1963.
+        let unsure = list.split_first().is_some_and(|(best, rest)| {
+            rest.iter().any(|s| {
+                score(s) + RIVAL_MARGIN >= score(best)
+                    && known_as_well(lookup.source, s.renown, best.renown)
+            })
+        });
+        return SeriesGroup {
+            title,
+            list: found,
+            candidates: Ok(list.into_iter().map(candidate).collect()),
+            chosen: None,
+            unsure,
+        };
+    };
+    // The search only fills the list here; the chosen series is taken either way.
+    let mut list = searched.unwrap_or_default();
+    let chosen = match list.iter().find(|s| s.id == id).cloned() {
+        Some(series) => Ok(series),
+        None => lookup
+            .series(id)
+            .inspect(|series| list.insert(0, series.clone()))
+            .map_err(|e| error_code(&e)),
+    };
+    SeriesGroup {
+        title,
+        list,
+        candidates: chosen.map(|series| vec![candidate(series)]),
+        chosen: Some(id),
+        unsure: false,
+    }
+}
+
+fn lookup_series(req: &Request, http: &dyn Http, works: &mut [Work]) -> Vec<Group> {
     let lookup = lookup(req, http);
     // Seasons needed per series, so TMDb is asked once per season.
     // The year belongs to the key: "Doctor Who (1963)" and "Doctor Who (2005)" differ.
-    let mut seasons: HashMap<(String, Option<i32>), BTreeSet<u32>> = HashMap::new();
+    let mut seasons: HashMap<String, BTreeSet<u32>> = HashMap::new();
     // Series with a file that names no season need every episode.
-    let mut whole: BTreeSet<(String, Option<i32>)> = BTreeSet::new();
+    let mut whole: BTreeSet<String> = BTreeSet::new();
     for work in works.iter() {
-        let key = (normalize(&work.parsed.title), work.parsed.year);
+        let key = work.group.clone();
         if work.parsed.number.is_some() || work.parsed.airdate.is_some() {
             whole.insert(key);
         } else if let Some(s) = work.parsed.season {
             seasons.entry(key).or_default().insert(s);
         }
     }
-    let mut cache: HashMap<(String, Option<i32>), Result<Vec<Candidate>, String>> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    let mut cache: HashMap<String, SeriesGroup> = HashMap::new();
     for work in works.iter_mut() {
         let parsed = work.parsed.clone();
+        let key = work.group.clone();
+        // Looked up even for a file without episode, so the group can be listed.
+        let group = cache.entry(key.clone()).or_insert_with(|| {
+            order.push(key.clone());
+            find_series(&lookup, &parsed, work.pin)
+        });
         let marked = parsed.season.zip(parsed.episode);
         if marked.is_none() && parsed.number.is_none() && parsed.airdate.is_none() {
             work.problem = Some("no_episode_number".into());
             continue;
         }
-        let key = (normalize(&parsed.title), parsed.year);
-        let candidates = cache.entry(key.clone()).or_insert_with(|| {
-            let found = lookup
-                .search_series(&parsed.title, parsed.year)
-                .map_err(|e| error_code(&e))?;
-            // The best match, and series of the same name in case it lacks the
-            // episode: "One Piece" is a short new series and a very long old one.
-            let mut list: Vec<Series> = Vec::new();
-            for series in found {
-                let likeness = series.likeness(&parsed.title);
-                let fits = if list.is_empty() {
-                    likeness >= 0.5
-                } else {
-                    likeness >= NAMESAKE_LIKENESS
-                };
-                if !fits {
-                    break;
-                }
-                list.push(series);
-                if list.len() > NAMESAKES {
-                    break;
-                }
-            }
-            Ok(list
-                .into_iter()
-                .map(|series| Candidate {
-                    series,
-                    episodes: None,
-                })
-                .collect())
-        });
-        let candidates = match candidates {
+        let candidates = match &mut group.candidates {
             Ok(list) if list.is_empty() => {
                 work.problem = Some("no_match".into());
                 continue;
@@ -592,6 +869,7 @@ fn lookup_series(req: &Request, http: &dyn Http, works: &mut [Work]) {
             work.matched = candidates[0].series.name.clone();
             continue;
         };
+        group.chosen.get_or_insert(series.id);
         let v = &mut work.values;
         v.insert("n".into(), Value::text(series.name.clone()));
         if let Some(y) = series.year {
@@ -628,6 +906,39 @@ fn lookup_series(req: &Request, http: &dyn Http, works: &mut [Work]) {
         }
         work.matched = format!("{} {code}", series.name);
     }
+    order
+        .into_iter()
+        .filter_map(|key| {
+            let found = cache.remove(&key)?;
+            let first = found
+                .candidates
+                .ok()
+                .and_then(|list| list.first().map(|c| c.series.id));
+            Some(Group {
+                key,
+                title: found.title,
+                choices: found
+                    .list
+                    .iter()
+                    .take(CHOICES)
+                    .map(|s| Choice {
+                        id: s.id,
+                        title: s.name.clone(),
+                        year: s.year,
+                        other: s
+                            .aka
+                            .as_ref()
+                            .filter(|a| **a != s.name)
+                            .cloned()
+                            .unwrap_or_default(),
+                        note: s.note.clone(),
+                    })
+                    .collect(),
+                chosen: found.chosen.or(first),
+                unsure: found.unsure,
+            })
+        })
+        .collect()
 }
 
 fn key_of(path: &Path) -> String {
@@ -675,6 +986,9 @@ mod tests {
             language: "de".into(),
             api_key: Some("key".into()),
             query: None,
+            id: None,
+            picks: HashMap::new(),
+            trust: false,
         }
     }
 
@@ -1217,5 +1531,217 @@ mod tests {
             items[1].target.as_ref().unwrap().file_name().unwrap(),
             "One Piece - S01E01 - Romance Dawn.mkv"
         );
+    }
+
+    fn dune_twice() -> FakeHttp {
+        FakeHttp::new(vec![
+            (
+                "/search/movie",
+                json!({"results": [
+                    {"id": 2, "title": "Dune", "original_title": "Dune", "release_date": "2021-09-15", "vote_count": 12000},
+                    {"id": 1, "title": "Der Wüstenplanet", "original_title": "Dune", "release_date": "1984-12-14", "vote_count": 3000},
+                    {"id": 3, "title": "Dune", "original_title": "Dune", "release_date": "2014-01-01", "vote_count": 12}
+                ]}),
+            ),
+            (
+                "/movie/7",
+                json!({"id": 7, "title": "Jodorowsky's Dune", "original_title": "Jodorowsky's Dune", "release_date": "2013-08-30"}),
+            ),
+        ])
+    }
+
+    fn file_name(item: &Item) -> String {
+        let target = item.target.as_ref().unwrap();
+        target.file_name().unwrap().to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn a_film_with_a_well_known_namesake_waits_for_confirmation() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = touch(dir.path(), "Dune.mkv");
+        let b = touch(dir.path(), "Dune.de.srt");
+        let mut req = request(Mode::Movie, vec![a, b]);
+        let found = plan(&req, &dune_twice()).unwrap();
+        // The best guess is shown but held back, for the film and its subtitle.
+        assert!(found.items.iter().all(|i| i.status == Status::Unsure));
+        assert_eq!(file_name(&found.items[0]), "Dune (2021).mkv");
+        assert_eq!(found.groups.len(), 1);
+        let group = &found.groups[0];
+        assert!(group.unsure);
+        assert_eq!(group.chosen, Some(2));
+        assert_eq!(found.items[0].group, group.key);
+        let ids: Vec<u64> = group.choices.iter().map(|c| c.id).collect();
+        assert_eq!(ids, [2, 1, 3]);
+        assert_eq!(group.choices[1].other, "Dune");
+        assert_eq!(group.choices[0].other, "");
+
+        // Picking the same film confirms it.
+        let key = group.key.clone();
+        req.picks.insert(
+            key.clone(),
+            Pick {
+                id: Some(2),
+                query: None,
+            },
+        );
+        let found = plan(&req, &dune_twice()).unwrap();
+        assert!(found.items.iter().all(|i| i.status == Status::Ok));
+        assert!(!found.groups[0].unsure);
+        assert_eq!(found.groups[0].key, key);
+
+        // Picking the other one renames to it.
+        req.picks.get_mut(&key).unwrap().id = Some(1);
+        let found = plan(&req, &dune_twice()).unwrap();
+        assert_eq!(file_name(&found.items[0]), "Der Wüstenplanet (1984).mkv");
+        assert_eq!(file_name(&found.items[1]), "Der Wüstenplanet (1984).de.srt");
+        assert_eq!(found.groups[0].chosen, Some(1));
+
+        // Without a pick, uncertain matches can be taken as they are.
+        req.picks.clear();
+        req.trust = true;
+        let found = plan(&req, &dune_twice()).unwrap();
+        assert!(found.items.iter().all(|i| i.status == Status::Ok));
+        assert!(found.groups[0].unsure);
+    }
+
+    #[test]
+    fn a_year_or_a_little_known_namesake_leaves_no_doubt() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = touch(dir.path(), "Dune.2021.mkv");
+        let found = plan(&request(Mode::Movie, vec![a]), &dune_twice()).unwrap();
+        assert_eq!(found.items[0].status, Status::Ok);
+
+        let b = touch(dir.path(), "Heat.mkv");
+        let http = FakeHttp::new(vec![(
+            "/search/movie",
+            json!({"results": [
+                {"id": 1, "title": "Heat", "original_title": "Heat", "release_date": "1995-12-15", "vote_count": 7000},
+                {"id": 2, "title": "Heat", "original_title": "Heat", "release_date": "1986-11-12", "vote_count": 300}
+            ]}),
+        )]);
+        let found = plan(&request(Mode::Movie, vec![b]), &http).unwrap();
+        assert_eq!(found.items[0].status, Status::Ok);
+        assert_eq!(file_name(&found.items[0]), "Heat (1995).mkv");
+    }
+
+    #[test]
+    fn a_film_can_be_chosen_by_id_or_searched_by_another_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = touch(dir.path(), "Dune.mkv");
+        // An id that the search did not return is fetched and listed first.
+        let mut req = request(Mode::Movie, vec![a.clone()]);
+        req.id = Some(7);
+        let found = plan(&req, &dune_twice()).unwrap();
+        assert_eq!(found.items[0].status, Status::Ok);
+        assert_eq!(file_name(&found.items[0]), "Jodorowsky's Dune (2013).mkv");
+        assert_eq!(found.groups[0].choices[0].id, 7);
+        assert_eq!(found.groups[0].choices.len(), 4);
+
+        // An id the source does not know is reported.
+        req.id = Some(8);
+        let found = plan(&req, &dune_twice()).unwrap();
+        assert_eq!(found.items[0].status, Status::NoMatch);
+        assert_eq!(found.items[0].detail, "not_found");
+
+        // Another title for one group; the key of the group stays.
+        let http = FakeHttp::new(vec![
+            (
+                "query=Arrival",
+                json!({"results": [{"id": 5, "title": "Arrival", "original_title": "Arrival", "release_date": "2016-11-10"}]}),
+            ),
+            ("/search/movie", json!({"results": []})),
+        ]);
+        let mut req = request(Mode::Movie, vec![a]);
+        let found = plan(&req, &http).unwrap();
+        assert_eq!(found.items[0].detail, "no_match");
+        let key = found.groups[0].key.clone();
+        req.picks.insert(
+            key.clone(),
+            Pick {
+                id: None,
+                query: Some("Arrival".into()),
+            },
+        );
+        let found = plan(&req, &http).unwrap();
+        assert_eq!(file_name(&found.items[0]), "Arrival (2016).mkv");
+        assert_eq!(found.groups[0].key, key);
+        assert_eq!(found.groups[0].title, "Arrival");
+    }
+
+    #[test]
+    fn series_of_one_name_wait_for_confirmation_and_can_be_picked() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = touch(dir.path(), "Doctor.Who.S01E01.mkv");
+        let b = touch(dir.path(), "Doctor.Who.S01E02.mkv");
+        let c = touch(dir.path(), "Dark.S01E01.mkv");
+        let http = FakeHttp::new(vec![
+            (
+                "/search/shows?q=Doctor",
+                json!([
+                    {"show": {"id": 1, "name": "Doctor Who", "premiered": "2005-03-26", "weight": 100,
+                        "network": {"name": "BBC One", "country": {"code": "GB"}}}},
+                    {"show": {"id": 2, "name": "Doctor Who", "premiered": "1963-11-23", "weight": 99,
+                        "network": null, "webChannel": {"name": "BritBox", "country": null}}},
+                    {"show": {"id": 3, "name": "Doctor Who", "premiered": "1996-05-12", "weight": 40}}
+                ]),
+            ),
+            (
+                "/search/shows?q=Dark",
+                json!([
+                    {"show": {"id": 9, "name": "Dark", "premiered": "2017-12-01", "weight": 99}},
+                    {"show": {"id": 8, "name": "Dark", "premiered": "2005-01-01", "weight": 20}}
+                ]),
+            ),
+            (
+                "/shows/1/episodes",
+                json!([
+                    {"season": 1, "number": 1, "name": "Rose"},
+                    {"season": 1, "number": 2, "name": "The End of the World"}
+                ]),
+            ),
+            (
+                "/shows/2/episodes",
+                json!([
+                    {"season": 1, "number": 1, "name": "An Unearthly Child"},
+                    {"season": 1, "number": 2, "name": "The Cave of Skulls"}
+                ]),
+            ),
+            (
+                "/shows/9/episodes",
+                json!([{"season": 1, "number": 1, "name": "Geheimnisse"}]),
+            ),
+        ]);
+        let mut req = request(Mode::Series, vec![a, b, c]);
+        req.source = Source::Tvmaze;
+        let found = plan(&req, &http).unwrap();
+        let status: Vec<Status> = found.items.iter().map(|i| i.status).collect();
+        // The little-known namesake of "Dark" raises no doubt.
+        assert_eq!(status, [Status::Unsure, Status::Unsure, Status::Ok]);
+        assert_eq!(found.groups.len(), 2);
+        let who = &found.groups[0];
+        assert!(who.unsure && !found.groups[1].unsure);
+        assert_eq!(who.chosen, Some(1));
+        assert_eq!(who.choices[0].note, "BBC One, GB");
+        assert_eq!(who.choices[1].note, "BritBox");
+
+        req.picks.insert(
+            who.key.clone(),
+            Pick {
+                id: Some(2),
+                query: None,
+            },
+        );
+        let found = plan(&req, &http).unwrap();
+        let status: Vec<Status> = found.items.iter().map(|i| i.status).collect();
+        assert_eq!(status, [Status::Ok; 3]);
+        assert_eq!(
+            file_name(&found.items[1]),
+            "Doctor Who - S01E02 - The Cave of Skulls.mkv"
+        );
+        assert_eq!(
+            file_name(&found.items[2]),
+            "Dark - S01E01 - Geheimnisse.mkv"
+        );
+        assert_eq!(found.groups[0].chosen, Some(2));
     }
 }
