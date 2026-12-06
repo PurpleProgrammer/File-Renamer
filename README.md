@@ -29,6 +29,7 @@ Dazu in allen Bereichen:
 - Auswahl zwischen mehreren Treffern: Unter jedem neuen Namen steht, was gefunden wurde. Ein Klick darauf zeigt die anderen Treffer und sucht auf Wunsch nach einem anderen Titel. Die Wahl gilt für alle Dateien mit demselben Titel.
 - Unsichere Treffer werden erst nach deiner Bestätigung umbenannt, zum Beispiel `Dune.mkv` ohne Jahr (1984 oder 2021) oder «One Piece» (Anime oder Realserie)
 - Eintrag im Kontextmenü des Windows-Explorers (in den Einstellungen einschalten): Ein Rechtsklick auf einen Ordner öffnet ihn in File Renamer. Unter Windows 11 steht er unter «Weitere Optionen anzeigen».
+- Vorlagen können nennen, was in der Videodatei steckt: Auflösung, Codecs, Tonkanäle und Tonsprachen, zum Beispiel `Dune (2021) 1080p H265 DE+EN.mkv`
 - Bricht ein Durchgang ab, bleibt das bereits Umbenannte im Verlauf und lässt sich rückgängig machen
 
 ## Namensvorlagen
@@ -49,9 +50,10 @@ Werte je Bereich:
 - Serien: `n` Serie, `s` Staffel, `e` Folge, `t` Folgentitel, `S00E00` (ergibt `S01E03`) oder `s00e00` (ergibt `s01e03`), `sxe`, `y`, `airdate`
 - Musik: `artist`, `albumartist`, `album`, `title`, `track`, `disc`, `year`, `genre`
 - Fotos: `date`, `camera`, `make`
+- Videos: `vf` Bildformat (`1080p`), `resolution` (`1920x800`), `vc` Videocodec (`H265`), `ac` Tonformat (`EAC3`), `channels` (`5.1`), `lang` Tonsprachen (`de+en`). Gelesen wird aus MKV, WebM, MP4, M4V und MOV; bei anderen Dateien zählt, was im Dateinamen steht. Untertitel übernehmen die Werte ihres Videos.
 - Überall: `fn` bisheriger Name, `ext`, `folder`, `i` laufende Nummer, `modified` Änderungsdatum
 
-Beispiele: `{n} ({y})`, `{n}/Staffel {s:02}/{n} - {S00E00} - {t}`, `{albumartist}/{album}/{track:02} {title}`, `{date:%Y}/{date:%Y-%m-%d %H.%M.%S}`.
+Beispiele: `{n} ({y})`, `{n} ({y})[ {vf}][ {vc}][ {lang|upper}]`, `{n}/Staffel {s:02}/{n} - {S00E00} - {t}`, `{albumartist}/{album}/{track:02} {title}`, `{date:%Y}/{date:%Y-%m-%d %H.%M.%S}`.
 
 ## Kommandozeile
 
@@ -133,7 +135,7 @@ Die Installer liegen danach unter `target/release/bundle`. Auf GitHub baut der W
 - Überwachte Ordner: neue Dateien automatisch benennen und einsortieren
 - Episodenlisten ansehen und exportieren
 - Untertitel suchen und herunterladen
-- Archive entpacken, Medieninformationen anzeigen
+- Archive entpacken
 - Anime (AniDB), Musik-Erkennung ohne Tags
 
 ## Herkunft

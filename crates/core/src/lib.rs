@@ -13,6 +13,7 @@ pub mod provider;
 pub mod rules;
 pub mod settings;
 pub mod template;
+pub mod video;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
