@@ -417,6 +417,25 @@ mod tests {
     }
 
     #[test]
+    fn an_uncertain_match_is_not_applied() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("Dune.mkv");
+        let to = dir.path().join("Dune (2021).mkv");
+        fs::write(&from, b"x").unwrap();
+        let item = Item {
+            source: from.clone(),
+            target: Some(to.clone()),
+            status: Status::Unsure,
+            detail: "unsure".into(),
+            matched: String::new(),
+            group: "dune".into(),
+        };
+        let report = apply(&[item], Action::Test, OnConflict::Overwrite);
+        assert!(report.done.is_empty() && report.failed.is_empty());
+        assert!(from.exists() && !to.exists());
+    }
+
+    #[test]
     fn a_file_that_differs_only_in_case_is_not_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         let from = dir.path().join("NAME.txt");
@@ -433,6 +452,7 @@ mod tests {
             status: Status::Ok,
             detail: String::new(),
             matched: String::new(),
+            group: String::new(),
         };
         let report = apply(&[item], Action::Test, OnConflict::Skip);
         assert_eq!(report.skipped.len(), 1);

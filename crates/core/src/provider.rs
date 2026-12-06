@@ -95,6 +95,10 @@ pub struct Movie {
     pub title: String,
     pub original_title: String,
     pub year: Option<i32>,
+    /// How many people rated the film at the source; tells the well-known
+    /// "Heat" from its namesakes.
+    #[serde(default)]
+    pub votes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -106,6 +110,13 @@ pub struct Series {
     /// "Haus des Geldes" for "La Casa de Papel".
     #[serde(default)]
     pub aka: Option<String>,
+    /// Where the series comes from, e.g. "BBC One, GB"; tells namesakes apart.
+    #[serde(default)]
+    pub note: String,
+    /// How well known the series is at the source: the number of ratings at
+    /// TMDb, the weight from 0 to 100 at TVmaze.
+    #[serde(default)]
+    pub renown: u64,
 }
 
 impl Series {
@@ -178,6 +189,7 @@ impl Lookup<'_> {
                     title: m.get("title")?.as_str()?.to_string(),
                     original_title: str_of(m, "original_title"),
                     year: year_of(m.get("release_date")),
+                    votes: m.get("vote_count").and_then(Json::as_u64).unwrap_or(0),
                 })
             })
             .collect();
@@ -194,22 +206,40 @@ impl Lookup<'_> {
         Ok(movies)
     }
 
+    /// The film with this id, for a match chosen by hand.
+    pub fn movie(&self, id: u64) -> Result<Movie, Error> {
+        if self.source != Source::Tmdb {
+            return Err(Error::Unsupported("movies_need_tmdb".into()));
+        }
+        let json = self.tmdb(&format!("/movie/{id}"), &[])?;
+        Ok(Movie {
+            id,
+            title: str_of(&json, "title"),
+            original_title: str_of(&json, "original_title"),
+            year: year_of(json.get("release_date")),
+            votes: json.get("vote_count").and_then(Json::as_u64).unwrap_or(0),
+        })
+    }
+
+    /// The series with this id, for a match chosen by hand.
+    pub fn series(&self, id: u64) -> Result<Series, Error> {
+        match self.source {
+            Source::Tmdb => {
+                let json = self.tmdb(&format!("/tv/{id}"), &[])?;
+                Ok(tmdb_series(&json).ok_or_else(|| Error::Http("not_found".into()))?)
+            }
+            Source::Tvmaze => {
+                let json = self.http.get(&format!("{TVMAZE}/shows/{id}"), None)?;
+                Ok(tvmaze_series(&json).ok_or_else(|| Error::Http("not_found".into()))?)
+            }
+        }
+    }
+
     pub fn search_series(&self, title: &str, year: Option<i32>) -> Result<Vec<Series>, Error> {
         let mut list: Vec<Series> = match self.source {
             Source::Tmdb => {
                 let json = self.tmdb("/search/tv", &[("query", title.to_string())])?;
-                results(&json)
-                    .iter()
-                    .filter_map(|s| {
-                        let original = str_of(s, "original_name");
-                        Some(Series {
-                            id: s.get("id")?.as_u64()?,
-                            name: s.get("name")?.as_str()?.to_string(),
-                            year: year_of(s.get("first_air_date")),
-                            aka: (!original.is_empty()).then_some(original),
-                        })
-                    })
-                    .collect()
+                results(&json).iter().filter_map(tmdb_series).collect()
             }
             Source::Tvmaze => {
                 let url = format!("{TVMAZE}/search/shows?q={}", encode(title));
@@ -218,15 +248,7 @@ impl Lookup<'_> {
                     .map(|a| a.as_slice())
                     .unwrap_or(&[])
                     .iter()
-                    .filter_map(|entry| {
-                        let s = entry.get("show")?;
-                        Some(Series {
-                            id: s.get("id")?.as_u64()?,
-                            name: s.get("name")?.as_str()?.to_string(),
-                            year: year_of(s.get("premiered")),
-                            aka: None,
-                        })
-                    })
+                    .filter_map(|entry| tvmaze_series(entry.get("show")?))
                     .collect()
             }
         };
@@ -332,6 +354,49 @@ impl Lookup<'_> {
     }
 }
 
+fn tmdb_series(s: &Json) -> Option<Series> {
+    let original = str_of(s, "original_name");
+    let countries: Vec<&str> = s
+        .get("origin_country")
+        .and_then(Json::as_array)
+        .map(|a| a.iter().filter_map(Json::as_str).collect())
+        .unwrap_or_default();
+    Some(Series {
+        id: s.get("id")?.as_u64()?,
+        name: s.get("name")?.as_str()?.to_string(),
+        year: year_of(s.get("first_air_date")),
+        aka: (!original.is_empty()).then_some(original),
+        note: countries.join(", "),
+        renown: s.get("vote_count").and_then(Json::as_u64).unwrap_or(0),
+    })
+}
+
+fn tvmaze_series(s: &Json) -> Option<Series> {
+    // A series runs on a broadcaster or on a streaming service.
+    let channel = s
+        .get("network")
+        .filter(|n| !n.is_null())
+        .or_else(|| s.get("webChannel"));
+    let note: Vec<String> = [
+        channel.map(|c| str_of(c, "name")),
+        channel
+            .and_then(|c| c.get("country"))
+            .map(|c| str_of(c, "code")),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|part| !part.is_empty())
+    .collect();
+    Some(Series {
+        id: s.get("id")?.as_u64()?,
+        name: s.get("name")?.as_str()?.to_string(),
+        year: year_of(s.get("premiered")),
+        aka: None,
+        note: note.join(", "),
+        renown: s.get("weight").and_then(Json::as_u64).unwrap_or(0),
+    })
+}
+
 fn results(json: &Json) -> &[Json] {
     json.get("results")
         .and_then(Json::as_array)
@@ -350,6 +415,17 @@ fn year_of(date: Option<&Json>) -> Option<i32> {
     date?.as_str()?.get(..4)?.parse().ok()
 }
 
+/// How well a result fits: the similarity of the titles, with a bonus when the
+/// year fits. A similarity below one half counts as none.
+pub fn fit(similarity: f64, wanted: Option<i32>, year: Option<i32>) -> f64 {
+    let bonus = match (wanted, year) {
+        (Some(a), Some(b)) if a == b => 0.2,
+        (Some(a), Some(b)) if (a - b).abs() == 1 => 0.1,
+        _ => 0.0,
+    };
+    (if similarity >= 0.5 { similarity } else { 0.0 }) + bonus
+}
+
 /// Best match first: title similarity, with a bonus when the year fits.
 /// The sort is stable, so the source's own order breaks ties. A similarity below
 /// one half counts as none: among weak matches the source knows best, which keeps
@@ -362,12 +438,7 @@ fn rank<T>(
 ) {
     let total = |item: &T| {
         let (sim, item_year) = score(item);
-        let bonus = match (year, item_year) {
-            (Some(a), Some(b)) if a == b => 0.2,
-            (Some(a), Some(b)) if (a - b).abs() == 1 => 0.1,
-            _ => 0.0,
-        };
-        (if sim >= 0.5 { sim } else { 0.0 }) + bonus
+        fit(sim, year, item_year)
     };
     list.sort_by(|a, b| {
         total(b)

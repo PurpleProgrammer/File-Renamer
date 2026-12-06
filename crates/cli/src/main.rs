@@ -2,7 +2,7 @@
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use file_renamer_core::checksum::{self, Algo, Verdict};
-use file_renamer_core::engine::{self, Item, Mode, Request, Status};
+use file_renamer_core::engine::{self, Group, Item, Mode, Request, Status};
 use file_renamer_core::history::{self, Action, OnConflict};
 use file_renamer_core::provider::{Source, UreqHttp};
 use file_renamer_core::rules::{CaseMode, Position, Rule};
@@ -106,6 +106,13 @@ struct RenameArgs {
     /// Search for this title instead of the one in the file names.
     #[arg(short, long)]
     query: Option<String>,
+    /// Take the film or series with this id at the source, for all files.
+    /// The preview lists the ids when a match is uncertain.
+    #[arg(long)]
+    id: Option<u64>,
+    /// Rename uncertain matches too, with the best guess.
+    #[arg(long)]
+    accept_unsure: bool,
     /// Target folder. Default: files stay where they are.
     #[arg(short, long)]
     output: Option<PathBuf>,
@@ -315,8 +322,12 @@ fn rename(args: RenameArgs) -> Result<ExitCode, String> {
             .or(Some(saved.tmdb_key))
             .filter(|k| !k.is_empty()),
         query: args.query,
+        id: args.id,
+        picks: Default::default(),
+        trust: args.accept_unsure,
     };
-    let items = engine::preview(&request, &UreqHttp::default()).map_err(|e| e.to_string())?;
+    let plan = engine::plan(&request, &UreqHttp::default()).map_err(|e| e.to_string())?;
+    let items = plan.items;
 
     if args.json {
         println!(
@@ -326,6 +337,7 @@ fn rename(args: RenameArgs) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     print_preview(&items);
+    print_unsure(&plan.groups, &items);
 
     let action = match args.action {
         Some(ActionArg::Move) => Action::Move,
@@ -423,6 +435,8 @@ fn explain(detail: &str) -> String {
         "empty_name" => "the new name would be empty".into(),
         "target_exists" => "a file with the new name already exists".into(),
         "duplicate_target" => "several files would get this name".into(),
+        "unsure" => "uncertain match, see below".into(),
+        "not_found" => "the source has nothing with this id".into(),
         other => other.to_string(),
     }
 }
@@ -433,6 +447,14 @@ fn print_preview(items: &[Item]) {
         match (item.status, &item.target) {
             (Status::Ok, Some(t)) => println!("  {old}\n    -> {}", shown(item, t)),
             (Status::Unchanged, _) => println!("  {old}\n    =  already has this name"),
+            (Status::Unsure, Some(t)) => {
+                println!(
+                    "  {old}
+    ?  {} ({})",
+                    shown(item, t),
+                    explain(&item.detail)
+                )
+            }
             (Status::Conflict, Some(t)) => {
                 println!(
                     "  {old}\n    !  {} ({})",
@@ -441,6 +463,42 @@ fn print_preview(items: &[Item]) {
                 )
             }
             _ => println!("  {old}\n    ?  {}", explain(&item.detail)),
+        }
+    }
+}
+
+/// Lists what else an uncertain match could be, with the ids to choose by.
+fn print_unsure(groups: &[Group], items: &[Item]) {
+    for group in groups.iter().filter(|g| g.unsure) {
+        let files = items
+            .iter()
+            .filter(|i| i.group == group.key && i.status == Status::Unsure)
+            .count();
+        if files == 0 {
+            continue;
+        }
+        println!(
+            "
+Uncertain match for \"{}\" ({files} files). Choose with --id, or take the first with --accept-unsure:",
+            group.title
+        );
+        for choice in &group.choices {
+            let mark = if group.chosen == Some(choice.id) {
+                "*"
+            } else {
+                " "
+            };
+            let year = choice.year.map(|y| format!(" ({y})")).unwrap_or_default();
+            let more: Vec<&str> = [choice.other.as_str(), choice.note.as_str()]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect();
+            let more = if more.is_empty() {
+                String::new()
+            } else {
+                format!(" - {}", more.join(", "))
+            };
+            println!("  {mark} {:>8}  {}{year}{more}", choice.id, choice.title);
         }
     }
 }

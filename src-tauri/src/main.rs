@@ -3,7 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use file_renamer_core::checksum::{self, Algo, Check, Sum};
-use file_renamer_core::engine::{self, Item, Mode, Request};
+use file_renamer_core::engine::{self, Item, Mode, Plan, Request};
 use file_renamer_core::history::{self, Action, ApplyReport, Entry, OnConflict, UndoReport};
 use file_renamer_core::provider::{CachedHttp, UreqHttp};
 use file_renamer_core::settings::{self, Settings};
@@ -27,14 +27,14 @@ async fn expand(paths: Vec<PathBuf>, recursive: bool, mode: Mode) -> Result<Vec<
 }
 
 #[tauri::command]
-async fn preview(mut request: Request, http: State<'_, Http>) -> Result<Vec<Item>, String> {
+async fn preview(mut request: Request, http: State<'_, Http>) -> Result<Plan, String> {
     let http = http.inner().clone();
     blocking(move || {
         if request.api_key.as_deref().is_none_or(str::is_empty) {
             let key = settings::load().tmdb_key;
             request.api_key = (!key.is_empty()).then_some(key);
         }
-        engine::preview(&request, http.as_ref()).map_err(|e| e.to_string())
+        engine::plan(&request, http.as_ref()).map_err(|e| e.to_string())
     })
     .await?
 }
