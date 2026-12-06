@@ -223,6 +223,17 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .form-foot { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .form-foot .note { padding: 0 12px; font-size: 12.5px; overflow-wrap: anywhere; }
 
+.watch-list { display: grid; gap: 8px; }
+.watch-list:empty { display: none; }
+.watch { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; }
+.watch-path { font: 400 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+.watch-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.watch-row select { height: 28px; }
+.watch-row .spacer { flex: 1; }
+.watch-state { font-size: 13px; color: var(--slate); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.watch-state.attention { color: var(--ink); }
+.watch-state.bad { color: var(--bad); }
+
 /* Toast */
 .toast {
   position: fixed; left: 50%; bottom: 116px; transform: translateX(-50%);

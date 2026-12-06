@@ -50,6 +50,10 @@
     action: 'move',
     on_conflict: 'skip',
     templates: { series: '{n}/Staffel {s:02}/{n} - {S00E00} - {t}' },
+    watches: [
+      { folder: 'D:\\Downloads\\Filme', mode: 'movie', output: 'E:\\Mediathek\\Filme', action: 'hardlink', enabled: true },
+      { folder: 'D:\\Downloads\\Serien', mode: 'series', output: null, action: 'move', enabled: true },
+    ],
   };
   const history = [
     {
@@ -115,6 +119,14 @@
     startup_paths: () => [],
     context_menu_get: () => false,
     context_menu_set: () => null,
+    watch_status: () => (settings.watches || []).map((w, i) => ({
+      folder: w.folder,
+      done: [],
+      history_id: null,
+      waiting: i === 0 ? [{ path: `${w.folder}/dune.mkv`, reason: 'unsure' }, { path: `${w.folder}/clip.mkv`, reason: 'no_match' }] : [],
+      arriving: i === 1 ? 1 : 0,
+      error: '',
+    })),
     expand: (a) => (a.paths[0] === 'demo' ? samples[a.mode].map((s) => `${dir}/${s[0]}`) : a.paths),
     preview: (a) => preview(a.request),
     apply: (a) => ({

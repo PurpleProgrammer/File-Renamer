@@ -14,6 +14,7 @@ pub mod rules;
 pub mod settings;
 pub mod template;
 pub mod video;
+pub mod watch;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
