@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "file-renamer-app"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "file-renamer-core",
  "serde",
@@ -1101,7 +1101,7 @@ dependencies = [
 
 [[package]]
 name = "file-renamer-cli"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "clap",
  "file-renamer-core",
@@ -1110,7 +1110,7 @@ dependencies = [
 
 [[package]]
 name = "file-renamer-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "chrono",
  "crc32fast",
