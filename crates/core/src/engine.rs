@@ -1,7 +1,9 @@
 //! Builds the preview: for every file, the name it would get.
 
 use crate::media::{self, AUDIO_EXT, PHOTO_EXT, SUBTITLE_EXT, VIDEO_EXT};
-use crate::parse::{normalize, parse_name, similarity, tidy_title, title_within, ParsedName};
+use crate::parse::{
+    normalize, parse_name, parse_series_name, similarity, tidy_title, title_within, ParsedName,
+};
 use crate::provider::{Episode, Http, Lookup, Movie, Series, Source};
 use crate::rules::{self, Rule};
 use crate::template::{Template, Value, Values};
@@ -90,8 +92,28 @@ pub struct Item {
     pub matched: String,
 }
 
-static SUB_LANG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\.([a-z]{2,3}(?:\.(?:forced|sdh|cc))?)$").unwrap());
+static SUB_LANG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\.(german|deutsch|english|englisch|french|italian|spanish|[a-z]{2,3})((?:\.(?:forced|sdh|cc))?)$",
+    )
+    .unwrap()
+});
+
+/// The part of a subtitle name that says language and kind, as it is kept:
+/// ".de", ".en.forced". Language names become their code.
+fn subtitle_suffix(stem: &str) -> Option<(usize, String)> {
+    let c = SUB_LANG.captures(stem)?;
+    let language = c[1].to_lowercase();
+    let code = match language.as_str() {
+        "german" | "deutsch" => "de",
+        "english" | "englisch" => "en",
+        "french" => "fr",
+        "italian" => "it",
+        "spanish" => "es",
+        other => other,
+    };
+    Some((c.get(0)?.start(), format!(".{code}{}", c[2].to_lowercase())))
+}
 
 /// Folders that only group files: "Season 2", "Staffel 02", "S02".
 static SEASON_DIR: LazyLock<Regex> =
@@ -260,9 +282,9 @@ fn base_work(path: &Path, index: usize, req: &Request) -> Work {
     let ext = media::extension(path);
     let mut suffix = String::new();
     if matches!(req.mode, Mode::Movie | Mode::Series) && SUBTITLE_EXT.contains(&ext.as_str()) {
-        if let Some(m) = SUB_LANG.find(&stem) {
-            suffix = m.as_str().to_lowercase();
-            stem.truncate(m.start());
+        if let Some((start, kept)) = subtitle_suffix(&stem) {
+            suffix = kept;
+            stem.truncate(start);
         }
     }
     let mut values = Values::new();
@@ -279,7 +301,11 @@ fn base_work(path: &Path, index: usize, req: &Request) -> Work {
     if let Some(m) = media::modified(path) {
         values.insert("modified".into(), Value::Date(m));
     }
-    let mut parsed = parse_name(&stem);
+    let mut parsed = if req.mode == Mode::Series {
+        parse_series_name(&stem)
+    } else {
+        parse_name(&stem)
+    };
     if matches!(req.mode, Mode::Movie | Mode::Series) {
         fill_from_folders(path, &mut parsed);
     }
@@ -403,106 +429,204 @@ fn lookup_movies(req: &Request, http: &dyn Http, works: &mut [Work]) {
     }
 }
 
-type SeriesData = Result<Option<(Series, Vec<Episode>)>, String>;
+/// A series that may be meant, with its episodes once they were needed.
+struct Candidate {
+    series: Series,
+    episodes: Option<Result<Vec<Episode>, String>>,
+}
+
+/// Series of the same name beyond the best match that are tried as well.
+const NAMESAKES: usize = 2;
+/// A further series counts as a namesake only when its name fits this well.
+const NAMESAKE_LIKENESS: f64 = 0.8;
+
+/// Season and episode for a name without marker, read against the episode list.
+/// A day of broadcast is looked up as such. A bare number is, in this order:
+/// the one episode with that number (a single season, or numbers that run
+/// through all seasons), the nth episode of the series ("One Piece - 1071"),
+/// or season and episode written together ("Game of Thrones - 301").
+fn find_unmarked(parsed: &ParsedName, episodes: &[Episode]) -> Option<(u32, u32)> {
+    let mut regular: Vec<&Episode> = episodes.iter().filter(|e| e.season > 0).collect();
+    regular.sort_by_key(|e| (e.season, e.number));
+    if let Some(day) = &parsed.airdate {
+        return regular
+            .iter()
+            .find(|e| e.airdate.as_deref() == Some(day.as_str()))
+            .map(|e| (e.season, e.number));
+    }
+    let n = parsed.number?;
+    let mut same = regular.iter().filter(|e| e.number == n);
+    if let (Some(only), None) = (same.next(), same.next()) {
+        return Some((only.season, only.number));
+    }
+    if let Some(nth) = regular.get(n as usize - 1) {
+        return Some((nth.season, nth.number));
+    }
+    regular
+        .iter()
+        .find(|e| n >= 100 && e.season == n / 100 && e.number == n % 100)
+        .map(|e| (e.season, e.number))
+}
+
+/// The episodes a file holds, if the series has them: season, first and last
+/// number, and the episodes themselves.
+fn find_episodes(
+    parsed: &ParsedName,
+    episodes: &[Episode],
+) -> Option<(u32, u32, u32, Vec<Episode>)> {
+    let (season, number) = parsed
+        .season
+        .zip(parsed.episode)
+        .or_else(|| find_unmarked(parsed, episodes))?;
+    let last = parsed
+        .episode_end
+        .filter(|end| *end > number)
+        .unwrap_or(number);
+    let hits: Vec<Episode> = (number..=last)
+        .filter_map(|n| {
+            episodes
+                .iter()
+                .find(|e| e.season == season && e.number == n)
+                .cloned()
+        })
+        .collect();
+    (!hits.is_empty()).then_some((season, number, last, hits))
+}
 
 fn lookup_series(req: &Request, http: &dyn Http, works: &mut [Work]) {
     let lookup = lookup(req, http);
     // Seasons needed per series, so TMDb is asked once per season.
     // The year belongs to the key: "Doctor Who (1963)" and "Doctor Who (2005)" differ.
     let mut seasons: HashMap<(String, Option<i32>), BTreeSet<u32>> = HashMap::new();
+    // Series with a file that names no season need every episode.
+    let mut whole: BTreeSet<(String, Option<i32>)> = BTreeSet::new();
     for work in works.iter() {
-        if let Some(s) = work.parsed.season {
-            seasons
-                .entry((normalize(&work.parsed.title), work.parsed.year))
-                .or_default()
-                .insert(s);
+        let key = (normalize(&work.parsed.title), work.parsed.year);
+        if work.parsed.number.is_some() || work.parsed.airdate.is_some() {
+            whole.insert(key);
+        } else if let Some(s) = work.parsed.season {
+            seasons.entry(key).or_default().insert(s);
         }
     }
-    let mut cache: HashMap<(String, Option<i32>), SeriesData> = HashMap::new();
+    let mut cache: HashMap<(String, Option<i32>), Result<Vec<Candidate>, String>> = HashMap::new();
     for work in works.iter_mut() {
-        let (Some(season), Some(number)) = (work.parsed.season, work.parsed.episode) else {
+        let parsed = work.parsed.clone();
+        let marked = parsed.season.zip(parsed.episode);
+        if marked.is_none() && parsed.number.is_none() && parsed.airdate.is_none() {
             work.problem = Some("no_episode_number".into());
             continue;
-        };
-        let key = (normalize(&work.parsed.title), work.parsed.year);
-        let data = cache.entry(key.clone()).or_insert_with(|| {
-            let found = lookup
-                .search_series(&work.parsed.title, work.parsed.year)
-                .map_err(|e| error_code(&e))?;
-            let Some(series) = found
-                .into_iter()
-                .next()
-                .filter(|s| similarity(&s.name, &work.parsed.title) >= 0.5)
-            else {
-                return Ok(None);
-            };
-            let wanted: Vec<u32> = seasons
-                .get(&key)
-                .map(|s| s.iter().copied().collect())
-                .unwrap_or_default();
-            let episodes = lookup
-                .episodes(series.id, &wanted)
-                .map_err(|e| error_code(&e))?;
-            Ok(Some((series, episodes)))
-        });
-        match data {
-            Ok(Some((series, episodes))) => {
-                let last = work
-                    .parsed
-                    .episode_end
-                    .filter(|end| *end > number)
-                    .unwrap_or(number);
-                let hits: Vec<&Episode> = (number..=last)
-                    .filter_map(|n| {
-                        episodes
-                            .iter()
-                            .find(|e| e.season == season && e.number == n)
-                    })
-                    .collect();
-                if hits.is_empty() {
-                    work.problem = Some("no_episode".into());
-                    work.matched = series.name.clone();
-                    continue;
-                }
-                let v = &mut work.values;
-                v.insert("n".into(), Value::text(series.name.clone()));
-                if let Some(y) = series.year {
-                    v.insert("y".into(), Value::Num(y as i64));
-                }
-                v.insert("id".into(), Value::Num(series.id as i64));
-                v.insert("s".into(), Value::Num(season as i64));
-                v.insert("e".into(), Value::Num(number as i64));
-                let (code, cross) = if last > number {
-                    (
-                        format!("S{season:02}E{number:02}-E{last:02}"),
-                        format!("{season}x{number:02}-{last:02}"),
-                    )
-                } else {
-                    (
-                        format!("S{season:02}E{number:02}"),
-                        format!("{season}x{number:02}"),
-                    )
-                };
-                // The placeholder is written the way the result should look.
-                v.insert("S00E00".into(), Value::text(code.clone()));
-                v.insert("s00e00".into(), Value::text(code.to_lowercase()));
-                v.insert("sxe".into(), Value::text(cross));
-                let titles: Vec<&str> = hits
-                    .iter()
-                    .map(|e| e.title.as_str())
-                    .filter(|t| !t.is_empty())
-                    .collect();
-                if !titles.is_empty() {
-                    v.insert("t".into(), Value::text(titles.join(" & ")));
-                }
-                if let Some(air) = hits[0].airdate.as_deref().filter(|a| !a.is_empty()) {
-                    v.insert("airdate".into(), Value::text(air));
-                }
-                work.matched = format!("{} {code}", series.name);
-            }
-            Ok(None) => work.problem = Some("no_match".into()),
-            Err(code) => work.problem = Some(code.clone()),
         }
+        let key = (normalize(&parsed.title), parsed.year);
+        let candidates = cache.entry(key.clone()).or_insert_with(|| {
+            let found = lookup
+                .search_series(&parsed.title, parsed.year)
+                .map_err(|e| error_code(&e))?;
+            // The best match, and series of the same name in case it lacks the
+            // episode: "One Piece" is a short new series and a very long old one.
+            let mut list: Vec<Series> = Vec::new();
+            for series in found {
+                let likeness = series.likeness(&parsed.title);
+                let fits = if list.is_empty() {
+                    likeness >= 0.5
+                } else {
+                    likeness >= NAMESAKE_LIKENESS
+                };
+                if !fits {
+                    break;
+                }
+                list.push(series);
+                if list.len() > NAMESAKES {
+                    break;
+                }
+            }
+            Ok(list
+                .into_iter()
+                .map(|series| Candidate {
+                    series,
+                    episodes: None,
+                })
+                .collect())
+        });
+        let candidates = match candidates {
+            Ok(list) if list.is_empty() => {
+                work.problem = Some("no_match".into());
+                continue;
+            }
+            Ok(list) => list,
+            Err(code) => {
+                work.problem = Some(code.clone());
+                continue;
+            }
+        };
+        let mut found = None;
+        let mut failure = None;
+        for candidate in candidates.iter_mut() {
+            let id = candidate.series.id;
+            let episodes = candidate.episodes.get_or_insert_with(|| {
+                if whole.contains(&key) {
+                    lookup.all_episodes(id)
+                } else {
+                    let wanted: Vec<u32> = seasons
+                        .get(&key)
+                        .map(|s| s.iter().copied().collect())
+                        .unwrap_or_default();
+                    lookup.episodes(id, &wanted)
+                }
+                .map_err(|e| error_code(&e))
+            });
+            match episodes {
+                Ok(episodes) => {
+                    if let Some(hit) = find_episodes(&parsed, episodes) {
+                        found = Some((candidate.series.clone(), hit));
+                        break;
+                    }
+                }
+                Err(code) => {
+                    failure = Some(code.clone());
+                    break;
+                }
+            }
+        }
+        let Some((series, (season, number, last, hits))) = found else {
+            work.problem = Some(failure.unwrap_or_else(|| "no_episode".into()));
+            work.matched = candidates[0].series.name.clone();
+            continue;
+        };
+        let v = &mut work.values;
+        v.insert("n".into(), Value::text(series.name.clone()));
+        if let Some(y) = series.year {
+            v.insert("y".into(), Value::Num(y as i64));
+        }
+        v.insert("id".into(), Value::Num(series.id as i64));
+        v.insert("s".into(), Value::Num(season as i64));
+        v.insert("e".into(), Value::Num(number as i64));
+        let (code, cross) = if last > number {
+            (
+                format!("S{season:02}E{number:02}-E{last:02}"),
+                format!("{season}x{number:02}-{last:02}"),
+            )
+        } else {
+            (
+                format!("S{season:02}E{number:02}"),
+                format!("{season}x{number:02}"),
+            )
+        };
+        // The placeholder is written the way the result should look.
+        v.insert("S00E00".into(), Value::text(code.clone()));
+        v.insert("s00e00".into(), Value::text(code.to_lowercase()));
+        v.insert("sxe".into(), Value::text(cross));
+        let titles: Vec<&str> = hits
+            .iter()
+            .map(|e| e.title.as_str())
+            .filter(|t| !t.is_empty())
+            .collect();
+        if !titles.is_empty() {
+            v.insert("t".into(), Value::text(titles.join(" & ")));
+        }
+        if let Some(air) = hits[0].airdate.as_deref().filter(|a| !a.is_empty()) {
+            v.insert("airdate".into(), Value::text(air));
+        }
+        work.matched = format!("{} {code}", series.name);
     }
 }
 
@@ -891,5 +1015,207 @@ mod tests {
         assert_eq!(name(&req), "Friends - s01e01-e02.mkv");
         req.template = Some("{n} - {S00E00}".into());
         assert_eq!(name(&req), "Friends - S01E01-E02.mkv");
+    }
+
+    #[test]
+    fn bare_numbers_and_dates_are_read_against_the_episode_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let got = touch(dir.path(), "Game of Thrones - 301 - Valar Dohaerys.mkv");
+        let piece = touch(dir.path(), "One Piece - 5 [1080p].mkv");
+        let frieren = touch(dir.path(), "[Subs] Frieren - 02 (1080p) [ABCD1234].mkv");
+        let daily = touch(dir.path(), "The.Daily.Show.2024.03.15.Guest.720p.mkv");
+        let gone = touch(dir.path(), "Frieren - 99.mkv");
+        let episode = |s: u32, n: u32, name: &str| json!({"season": s, "number": n, "name": name, "airdate": format!("2024-03-{:02}", 10 + n)});
+        let http = FakeHttp::new(vec![
+            (
+                "q=Game",
+                json!([{"show": {"id": 1, "name": "Game of Thrones"}}]),
+            ),
+            ("q=One", json!([{"show": {"id": 2, "name": "One Piece"}}])),
+            ("q=Frieren", json!([{"show": {"id": 3, "name": "Frieren"}}])),
+            (
+                "q=The",
+                json!([{"show": {"id": 4, "name": "The Daily Show"}}]),
+            ),
+            // Three seasons of two episodes: 301 can only mean season 3, episode 1.
+            (
+                "/shows/1/episodes",
+                json!([
+                    episode(1, 1, "a"),
+                    episode(1, 2, "b"),
+                    episode(2, 1, "c"),
+                    episode(2, 2, "d"),
+                    episode(3, 1, "Valar Dohaerys"),
+                    episode(3, 2, "f")
+                ]),
+            ),
+            // Numbers start again each season: 5 is the fifth episode overall.
+            (
+                "/shows/2/episodes",
+                json!([
+                    episode(1, 1, "a"),
+                    episode(1, 2, "b"),
+                    episode(1, 3, "c"),
+                    episode(2, 1, "d"),
+                    episode(2, 2, "Fifth"),
+                    episode(2, 3, "f")
+                ]),
+            ),
+            (
+                "/shows/3/episodes",
+                json!([episode(1, 1, "a"), episode(1, 2, "Second")]),
+            ),
+            (
+                "/shows/4/episodes",
+                json!([episode(29, 4, "d"), episode(29, 5, "Guest")]),
+            ),
+        ]);
+        let mut req = request(Mode::Series, vec![got, piece, frieren, daily, gone]);
+        req.source = Source::Tvmaze;
+        let items = preview(&req, &http).unwrap();
+        let name = |i: usize| {
+            let target = items[i].target.as_ref().unwrap();
+            target.file_name().unwrap().to_str().unwrap().to_string()
+        };
+        assert_eq!(name(0), "Game of Thrones - S03E01 - Valar Dohaerys.mkv");
+        assert_eq!(name(1), "One Piece - S02E02 - Fifth.mkv");
+        assert_eq!(name(2), "Frieren - S01E02 - Second.mkv");
+        assert_eq!(name(3), "The Daily Show - S29E05 - Guest.mkv");
+        assert_eq!(items[4].detail, "no_episode");
+    }
+
+    #[test]
+    fn tmdb_is_asked_for_every_season_when_the_name_gives_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = touch(dir.path(), "Show - 3.mkv");
+        let http = FakeHttp::new(vec![
+            (
+                "/search/tv",
+                json!({"results": [{"id": 7, "name": "Show"}]}),
+            ),
+            (
+                "/tv/7/season/1",
+                json!({"episodes": [{"episode_number": 1, "name": "a"}, {"episode_number": 2, "name": "b"}]}),
+            ),
+            (
+                "/tv/7/season/2",
+                json!({"episodes": [{"episode_number": 1, "name": "Third"}]}),
+            ),
+            (
+                "/tv/7?",
+                json!({"seasons": [{"season_number": 0}, {"season_number": 1}, {"season_number": 2}]}),
+            ),
+        ]);
+        let items = preview(&request(Mode::Series, vec![a]), &http).unwrap();
+        assert_eq!(
+            items[0].target.as_ref().unwrap().file_name().unwrap(),
+            "Show - S02E01 - Third.mkv"
+        );
+    }
+
+    #[test]
+    fn subtitles_keep_language_and_kind() {
+        assert_eq!(subtitle_suffix("Dark.S01E03.de"), Some((11, ".de".into())));
+        assert_eq!(
+            subtitle_suffix("Dark.S01E03.German.forced"),
+            Some((11, ".de.forced".into()))
+        );
+        assert_eq!(
+            subtitle_suffix("Dark.S01E03.ENG.SDH"),
+            Some((11, ".eng.sdh".into()))
+        );
+        assert_eq!(subtitle_suffix("Dark S01E03"), None);
+    }
+
+    #[test]
+    fn a_series_is_found_by_its_other_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = touch(dir.path(), "Haus des Geldes S01E01.mkv");
+        let b = touch(dir.path(), "Sousou no Frieren - S01E02.mkv");
+        let http = FakeHttp::new(vec![
+            (
+                "q=Haus",
+                json!([{"show": {"id": 1, "name": "La Casa de Papel"}}]),
+            ),
+            (
+                "q=Sousou",
+                json!([
+                    {"show": {"id": 2, "name": "Sousou no Frieren: ●● no Mahou"}},
+                    {"show": {"id": 3, "name": "Frieren: Beyond Journey's End"}}
+                ]),
+            ),
+            (
+                "/shows/1/akas",
+                json!([{"name": "Money Heist"}, {"name": "Haus des Geldes"}]),
+            ),
+            (
+                "/shows/2/akas",
+                json!([{"name": "葬送のフリーレン ～●●の魔法～"}]),
+            ),
+            ("/shows/3/akas", json!([{"name": "Sousou no Frieren"}])),
+            (
+                "/shows/1/episodes",
+                json!([{"season": 1, "number": 1, "name": "Efectuar lo acordado"}]),
+            ),
+            (
+                "/shows/2/episodes",
+                json!([{"season": 1, "number": 2, "name": "Mini"}]),
+            ),
+            (
+                "/shows/3/episodes",
+                json!([{"season": 1, "number": 2, "name": "It Didn't Have to Be Magic..."}]),
+            ),
+        ]);
+        let mut req = request(Mode::Series, vec![a, b]);
+        req.source = Source::Tvmaze;
+        let items = preview(&req, &http).unwrap();
+        assert_eq!(
+            items[0].target.as_ref().unwrap().file_name().unwrap(),
+            "La Casa de Papel - S01E01 - Efectuar lo acordado.mkv"
+        );
+        assert_eq!(
+            items[1].target.as_ref().unwrap().file_name().unwrap(),
+            "Frieren - Beyond Journey's End - S01E02 - It Didn't Have to Be Magic.mkv"
+        );
+    }
+
+    #[test]
+    fn of_two_series_with_one_name_the_one_with_the_episode_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = touch(dir.path(), "One Piece - S02E01.mkv");
+        let b = touch(dir.path(), "One Piece - S01E01.mkv");
+        let http = FakeHttp::new(vec![
+            (
+                "/search/shows",
+                json!([
+                    {"show": {"id": 1, "name": "One Piece", "premiered": "2023-08-31"}},
+                    {"show": {"id": 2, "name": "One Piece", "premiered": "1999-10-20"}},
+                    {"show": {"id": 3, "name": "The One Piece", "premiered": "2027-02-04"}}
+                ]),
+            ),
+            (
+                "/shows/1/episodes",
+                json!([{"season": 1, "number": 1, "name": "Romance Dawn"}]),
+            ),
+            (
+                "/shows/2/episodes",
+                json!([
+                    {"season": 1, "number": 1, "name": "I'm Luffy!"},
+                    {"season": 2, "number": 1, "name": "Old Series"}
+                ]),
+            ),
+        ]);
+        let mut req = request(Mode::Series, vec![a, b]);
+        req.source = Source::Tvmaze;
+        let items = preview(&req, &http).unwrap();
+        assert_eq!(
+            items[0].target.as_ref().unwrap().file_name().unwrap(),
+            "One Piece - S02E01 - Old Series.mkv"
+        );
+        // The best match keeps the episodes it has.
+        assert_eq!(
+            items[1].target.as_ref().unwrap().file_name().unwrap(),
+            "One Piece - S01E01 - Romance Dawn.mkv"
+        );
     }
 }

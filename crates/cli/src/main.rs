@@ -92,7 +92,9 @@ struct RenameArgs {
     /// What kind of files these are.
     #[arg(short, long, value_enum, default_value = "general")]
     mode: ModeArg,
-    /// Name template, e.g. "{n} ({y})" or "{artist}/{album}/{track:02} {title}".
+    // The example avoids the placeholder for the title: clap turns its
+    // spelling into a line break wherever it occurs in a help text.
+    /// Name template, e.g. "{artist}/{album}/{track:02} {title}". The README lists all placeholders.
     #[arg(short, long)]
     format: Option<String>,
     /// Online source. Default: TMDb for movies, the configured source for series.
