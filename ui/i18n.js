@@ -76,6 +76,7 @@ const TEXTS = {
     'chooser.apply': 'Übernehmen',
     'chooser.reset': 'Zurücksetzen',
     'detail.not_found': 'Die Quelle kennt diesen Eintrag nicht.',
+    'detail.video_conflict': 'Der neue Name des zugehörigen Videos ist belegt.',
 
     'status.unchanged': 'Schon richtig benannt',
     'detail.missing_api_key': 'TMDb-Schlüssel fehlt. In den Einstellungen eintragen.',
@@ -244,6 +245,7 @@ const TEXTS = {
     'chooser.apply': 'Apply',
     'chooser.reset': 'Reset',
     'detail.not_found': 'The source does not know this entry.',
+    'detail.video_conflict': 'The new name of its video is taken.',
 
     'status.unchanged': 'Already named correctly',
     'detail.missing_api_key': 'TMDb key missing. Add it in Settings.',

@@ -116,6 +116,10 @@ pub struct Item {
     /// Key of the [`Group`] the file belongs to; empty without online lookup.
     #[serde(default)]
     pub group: String,
+    /// For a subtitle: the video beside it that it belongs to. It is renamed
+    /// only together with that video.
+    #[serde(default)]
+    pub follows: Option<PathBuf>,
 }
 
 /// A film or series that a group of files may be.
@@ -312,6 +316,7 @@ pub fn plan(req: &Request, http: &dyn Http) -> Result<Plan, Error> {
             detail: String::new(),
             matched: work.matched.clone(),
             group: work.group.clone(),
+            follows: None,
         };
         if let Some(problem) = &work.problem {
             item.detail = problem.clone();
@@ -359,6 +364,9 @@ pub fn plan(req: &Request, http: &dyn Http) -> Result<Plan, Error> {
     }
 
     mark_conflicts(&mut items);
+    if matches!(req.mode, Mode::Movie | Mode::Series) {
+        follow_videos(&mut items, &works);
+    }
     if !req.trust {
         let unsure: HashSet<&str> = groups
             .iter()
@@ -939,6 +947,37 @@ fn lookup_series(req: &Request, http: &dyn Http, works: &mut [Work]) -> Vec<Grou
             })
         })
         .collect()
+}
+
+/// Ties each subtitle to the video of the same name in its folder. Where the
+/// video's new name is taken, the subtitle is held back with it.
+fn follow_videos(items: &mut [Item], works: &[Work]) {
+    let is_subtitle = |path: &Path| SUBTITLE_EXT.contains(&media::extension(path).as_str());
+    // "fn" is the name without extension, for subtitles also without language.
+    let name_of = |item: &Item, work: &Work| match work.values.get("fn") {
+        Some(Value::Text(stem)) => item.source.with_file_name(stem.to_lowercase()),
+        _ => item.source.clone(),
+    };
+    let videos: HashMap<PathBuf, usize> = items
+        .iter()
+        .zip(works)
+        .enumerate()
+        .filter(|(_, (item, _))| !is_subtitle(&item.source))
+        .map(|(i, (item, work))| (name_of(item, work), i))
+        .collect();
+    for i in 0..items.len() {
+        if !is_subtitle(&items[i].source) {
+            continue;
+        }
+        let Some(&video) = videos.get(&name_of(&items[i], &works[i])) else {
+            continue;
+        };
+        items[i].follows = Some(items[video].source.clone());
+        if items[video].status == Status::Conflict && items[i].status == Status::Ok {
+            items[i].status = Status::Conflict;
+            items[i].detail = "video_conflict".into();
+        }
+    }
 }
 
 fn key_of(path: &Path) -> String {
@@ -1743,5 +1782,26 @@ mod tests {
             "Dark - S01E01 - Geheimnisse.mkv"
         );
         assert_eq!(found.groups[0].chosen, Some(2));
+    }
+
+    #[test]
+    fn a_subtitle_is_held_back_with_its_video() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = touch(dir.path(), "dune.2021.de.srt");
+        let video = touch(dir.path(), "dune.2021.mkv");
+        let lone = touch(dir.path(), "dune.2021.remux.en.srt");
+        touch(dir.path(), "Dune (2021).mkv");
+        let http = FakeHttp::new(vec![(
+            "/search/movie",
+            json!({"results": [{"id": 2, "title": "Dune", "original_title": "Dune", "release_date": "2021-09-15"}]}),
+        )]);
+        let items = preview(&request(Mode::Movie, vec![sub, video.clone(), lone]), &http).unwrap();
+        assert_eq!(items[1].detail, "target_exists");
+        assert_eq!(items[0].status, Status::Conflict);
+        assert_eq!(items[0].detail, "video_conflict");
+        assert_eq!(items[0].follows.as_ref(), Some(&video));
+        // A subtitle without a video of its name stands for itself.
+        assert_eq!(items[2].status, Status::Ok);
+        assert_eq!(items[2].follows, None);
     }
 }
