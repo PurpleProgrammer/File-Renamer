@@ -112,6 +112,9 @@
     settings_get: () => structuredClone(settings),
     settings_set: (a) => Object.assign(settings, a.settings),
     app_info: () => ({ version: '0.3.0', home: 'C:\\Users\\Du\\AppData\\Roaming\\File Renamer' }),
+    startup_paths: () => [],
+    context_menu_get: () => false,
+    context_menu_set: () => null,
     expand: (a) => (a.paths[0] === 'demo' ? samples[a.mode].map((s) => `${dir}/${s[0]}`) : a.paths),
     preview: (a) => preview(a.request),
     apply: (a) => ({
