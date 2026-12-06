@@ -82,6 +82,18 @@ impl Template {
         Ok(Template { nodes })
     }
 
+    /// Whether the template asks for one of these keys.
+    pub fn uses(&self, keys: &[&str]) -> bool {
+        fn any(nodes: &[Node], keys: &[&str]) -> bool {
+            nodes.iter().any(|node| match node {
+                Node::Lit(_) => false,
+                Node::Field { key, .. } => keys.contains(&key.as_str()),
+                Node::Optional(inner) => any(inner, keys),
+            })
+        }
+        any(&self.nodes, keys)
+    }
+
     pub fn render(&self, values: &Values) -> Rendered {
         let mut missing = Vec::new();
         let raw = render_nodes(&self.nodes, values, &mut missing, false).unwrap_or_default();
