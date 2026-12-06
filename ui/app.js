@@ -5,12 +5,12 @@ const MODES = ['movie', 'series', 'music', 'photo', 'general'];
 const DEFAULT_TEMPLATE = {
   movie: '{n}[ ({y})]',
   series: '{n} - {S00E00}[ - {t}]',
-  music: '{artist} - {title}',
+  music: '[{track:02} ]{artist} - {title}',
   photo: '{date:%Y-%m-%d %H.%M.%S}',
   general: '{fn}',
 };
 const PLACEHOLDERS = {
-  movie: ['{n}', '{y}', '{original}', '{fn}', '[ ({y})]', '{n|dots}'],
+  movie: ['{n}', '{y}', '{original}', '{fn}', '[ ({y})]', '{n|dots}', '{n|replace(:,)}'],
   series: ['{n}', '{S00E00}', '{s00e00}', '{sxe}', '{t}', '{s:02}', '{e:02}', '{y}', '{airdate}', '/'],
   music: ['{artist}', '{albumartist}', '{album}', '{title}', '{track:02}', '{disc}', '{year}', '{genre}', '/'],
   photo: ['{date:%Y-%m-%d %H.%M.%S}', '{date:%Y}', '{date:%m}', '{camera}', '{make}', '{fn}', '{i:03}', '/'],
@@ -371,9 +371,13 @@ function choiceName(choice) {
 }
 
 // The line under a new name that says what the file was matched to and opens the list of matches.
-function matchLine(item) {
+// Files of one group that follow each other share the line of the first.
+function matchLine(item, previous) {
   const group = item.group && state.groups.find((g) => g.key === item.group);
   if (!group) return null;
+  const kind = (i) => (i.status === 'no_match' ? i.detail : i.status === 'unsure' ? 'unsure' : 'matched');
+  const repeated = previous && previous.group === item.group && kind(previous) === kind(item);
+  if (repeated && !(state.chooser?.key === group.key && state.chooser.source === item.source)) return null;
   if (item.status === 'no_match' && !NO_MATCH_WITH_CHOICE.includes(item.detail)) return null;
   if (item.status === 'pending') return null;
 
@@ -479,6 +483,7 @@ function renderRows() {
   $('rename-table').hidden = !has;
   const rows = $('rename-rows');
   rows.replaceChildren();
+  let previous = null;
   for (const item of state.items) {
     const tr = el('tr', `row-${item.status}`);
     const oldCell = el('td');
@@ -497,8 +502,9 @@ function renderRows() {
     } else {
       newCell.append(el('div', 'name new', '…'));
     }
-    const match = matchLine(item);
+    const match = matchLine(item, previous);
     if (match) newCell.append(match);
+    previous = item;
     tr.append(newCell);
 
     const xCell = el('td', 'col-x');
@@ -549,6 +555,20 @@ function renderSummary() {
   add('summary.ready', c.ok);
   add('summary.unchanged', c.unchanged);
   add('summary.unsure', c.unsure, 'warn');
+  if (c.unsure) {
+    // Takes the best guess for every group that still waits.
+    const all = el('button', 'btn small quiet', t('summary.confirm_all'));
+    all.type = 'button';
+    all.addEventListener('click', () => {
+      const picks = state.picks[state.view];
+      for (const group of state.groups) {
+        if (group.unsure && group.chosen !== null) picks[group.key] = { id: group.chosen, query: picks[group.key]?.query || null };
+      }
+      state.chooser = null;
+      refresh();
+    });
+    box.append(' ', all);
+  }
   add('summary.conflict', c.conflict, 'warn');
   add('summary.nomatch', c.no_match, 'warn');
 

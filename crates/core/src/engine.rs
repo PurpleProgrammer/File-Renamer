@@ -29,7 +29,7 @@ impl Mode {
         match self {
             Mode::Movie => "{n}[ ({y})]",
             Mode::Series => "{n} - {S00E00}[ - {t}]",
-            Mode::Music => "{artist} - {title}",
+            Mode::Music => "[{track:02} ]{artist} - {title}",
             Mode::Photo => "{date:%Y-%m-%d %H.%M.%S}",
             Mode::General => "{fn}",
         }
@@ -873,7 +873,14 @@ fn lookup_series(req: &Request, http: &dyn Http, works: &mut [Work]) -> Vec<Grou
             }
         }
         let Some((series, (season, number, last, hits))) = found else {
-            work.problem = Some(failure.unwrap_or_else(|| "no_episode".into()));
+            // TVmaze lists specials within their season, without a number.
+            let unnumbered = req.source == Source::Tvmaze && parsed.season == Some(0);
+            let code = if unnumbered {
+                "specials_need_tmdb"
+            } else {
+                "no_episode"
+            };
+            work.problem = Some(failure.unwrap_or_else(|| code.into()));
             work.matched = candidates[0].series.name.clone();
             continue;
         };

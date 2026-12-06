@@ -426,6 +426,9 @@ fn explain(detail: &str) -> String {
         "rate_limited" => "the online source asks to slow down; try again in a minute".into(),
         "no_match" => "no match found; try --query".into(),
         "no_episode" => "the series has no such episode".into(),
+        "specials_need_tmdb" => {
+            "TVmaze does not number specials (season 0); try --source tmdb".into()
+        }
         "no_episode_number" => "no season and episode in the file name".into(),
         "movies_need_tmdb" => "movies need --source tmdb".into(),
         "missing_values" => format!("no value for: {rest}"),
