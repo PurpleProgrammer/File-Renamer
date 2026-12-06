@@ -13,6 +13,12 @@ pub struct ParsedName {
     pub episode: Option<u32>,
     /// Last episode when a file holds several, e.g. S01E01-E02.
     pub episode_end: Option<u32>,
+    /// A number without season, e.g. "One Piece - 1071" or "Game of Thrones - 301".
+    /// Whether it counts all episodes or holds season and episode is decided
+    /// against the episode list. Series names only.
+    pub number: Option<u32>,
+    /// Day of broadcast as `YYYY-MM-DD`, e.g. "The.Daily.Show.2024.03.15". Series names only.
+    pub airdate: Option<String>,
 }
 
 static SXXEYY: LazyLock<Regex> = LazyLock::new(|| {
@@ -37,6 +43,40 @@ static NOISE: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+
+static AIR_DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b((?:19|20)\d{2})[ ._-](0[1-9]|1[0-2])[ ._-](0[1-9]|[12]\d|3[01])\b").unwrap()
+});
+static BARE_NUMBER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\s-\s(\d{1,4})(?:v\d)?(?:\s|-|$)").unwrap());
+
+/// Parses the stem of a series file. Beyond [`parse_name`] it understands names
+/// without season and episode marker: a day of broadcast, or a bare number after
+/// a dash. Films must not be read this way: "Rocky - 4" is a title.
+pub fn parse_series_name(stem: &str) -> ParsedName {
+    let mut parsed = parse_name(stem);
+    if parsed.episode.is_some() {
+        return parsed;
+    }
+    let cleaned = BRACKETS.replace_all(stem, " ").to_string();
+    if let Some(c) = AIR_DATE.captures(&cleaned) {
+        parsed.airdate = Some(format!("{}-{}-{}", &c[1], &c[2], &c[3]));
+        parsed.title = tidy_title(&cleaned[..c.get(0).unwrap().start()]);
+        parsed.year = None;
+        return parsed;
+    }
+    if let Some(c) = BARE_NUMBER.captures(&cleaned) {
+        let number: u32 = c[1].parse().unwrap_or(0);
+        // A four-digit number in this range is a year, not an episode.
+        if number > 0 && !(1900..=2099).contains(&number) {
+            let head = parse_name(&cleaned[..c.get(0).unwrap().start()]);
+            parsed.number = Some(number);
+            parsed.title = head.title;
+            parsed.year = head.year;
+        }
+    }
+    parsed
+}
 
 /// Parses a file stem (name without extension).
 pub fn parse_name(stem: &str) -> ParsedName {
@@ -82,12 +122,22 @@ pub fn parse_name(stem: &str) -> ParsedName {
 
 /// Turns separators into spaces and trims the result.
 pub fn tidy_title(raw: &str) -> String {
-    // Dots and underscores are separators, except in abbreviations like "S.H.I.E.L.D.".
+    // Dots and underscores are separators.
     let spaced: String = raw.replace(['_', '.'], " ");
     let spaced = spaced.replace(['(', ')'], " ");
-    spaced
-        .split_whitespace()
-        .collect::<Vec<_>>()
+    // Single letters in a row are an abbreviation: "S.H.I.E.L.D" becomes
+    // "SHIELD", which the sources find; "S H I E L D" they do not.
+    let mut words: Vec<String> = Vec::new();
+    let mut in_abbreviation = false;
+    for word in spaced.split_whitespace() {
+        let letter = word.chars().count() == 1 && word.chars().all(char::is_alphabetic);
+        match words.last_mut() {
+            Some(last) if letter && in_abbreviation => last.push_str(word),
+            _ => words.push(word.to_string()),
+        }
+        in_abbreviation = letter;
+    }
+    words
         .join(" ")
         .trim_matches(|c: char| c == '-' || c == ' ' || c == ',')
         .to_string()
@@ -240,6 +290,19 @@ mod tests {
     }
 
     #[test]
+    fn single_letters_in_a_row_are_joined() {
+        assert_eq!(tidy_title("S.W.A.T."), "SWAT");
+        assert_eq!(
+            tidy_title("Marvels.Agents.of.S.H.I.E.L.D"),
+            "Marvels Agents of SHIELD"
+        );
+        // One letter alone is a word.
+        assert_eq!(tidy_title("2001.A.Space.Odyssey"), "2001 A Space Odyssey");
+        assert_eq!(tidy_title("I.Robot"), "I Robot");
+        assert_eq!(tidy_title("Fast.X"), "Fast X");
+    }
+
+    #[test]
     fn a_name_without_title_or_season_says_so() {
         let p = parse_name("E02");
         assert_eq!((p.title.as_str(), p.season, p.episode), ("", None, Some(2)));
@@ -293,14 +356,14 @@ mod tests {
                 Some(4),
                 Some(9),
             ),
-            ("S.W.A.T.2017.S05E03", "S W A T", Some(2017), Some(5), Some(3)),
+            ("S.W.A.T.2017.S05E03", "SWAT", Some(2017), Some(5), Some(3)),
             ("Mr. Robot S01E01 eps1.0_hellofriend.mov", "Mr Robot", None, Some(1), Some(1)),
             ("9-1-1.S07E01", "9-1-1", None, Some(7), Some(1)),
             ("24.S01E01", "24", None, Some(1), Some(1)),
             ("The.100.S02E05", "The 100", None, Some(2), Some(5)),
             (
                 "Marvels.Agents.of.S.H.I.E.L.D.S01E01",
-                "Marvels Agents of S H I E L D",
+                "Marvels Agents of SHIELD",
                 None,
                 Some(1),
                 Some(1),
@@ -525,39 +588,39 @@ mod tests {
         ]);
     }
 
-    /// Names from the field test that are not understood yet.
     #[test]
-    #[ignore = "episode numbers without S/E marker and dated episodes are not supported yet"]
-    fn field_test_names_still_open() {
-        check(&[
-            (
-                "Game of Thrones - 301 - Valar Dohaerys",
-                "Game of Thrones",
-                None,
-                Some(3),
-                Some(1),
-            ),
-            (
-                "One Piece - 1071 [1080p]",
-                "One Piece",
-                None,
-                None,
-                Some(1071),
-            ),
-            (
-                "[SubsPlease] Sousou no Frieren - 12 (1080p) [ABCD1234]",
-                "Sousou no Frieren",
-                None,
-                None,
-                Some(12),
-            ),
-            (
-                "The.Daily.Show.2024.03.15.Guest.Name.720p",
-                "The Daily Show",
-                Some(2024),
-                None,
-                None,
-            ),
-        ]);
+    fn series_names_without_season_and_episode_marker() {
+        let p = parse_series_name("Game of Thrones - 301 - Valar Dohaerys");
+        assert_eq!(
+            (p.title.as_str(), p.number, p.episode),
+            ("Game of Thrones", Some(301), None)
+        );
+        let p = parse_series_name("One Piece - 1071 [1080p]");
+        assert_eq!((p.title.as_str(), p.number), ("One Piece", Some(1071)));
+        let p = parse_series_name("[SubsPlease] Sousou no Frieren - 12 (1080p) [ABCD1234]");
+        assert_eq!(
+            (p.title.as_str(), p.number),
+            ("Sousou no Frieren", Some(12))
+        );
+        let p = parse_series_name("[Group] Show (2019) - 07v2 [720p]");
+        assert_eq!(
+            (p.title.as_str(), p.year, p.number),
+            ("Show", Some(2019), Some(7))
+        );
+        let p = parse_series_name("The.Daily.Show.2024.03.15.Guest.Name.720p");
+        assert_eq!(
+            (p.title.as_str(), p.year, p.airdate.as_deref(), p.number),
+            ("The Daily Show", None, Some("2024-03-15"), None)
+        );
+        // A marker wins, a year is no episode, and films are left alone.
+        let p = parse_series_name("Dark - S01E03 - 12");
+        assert_eq!((p.episode, p.number), (Some(3), None));
+        let p = parse_series_name("Chernobyl - 2019");
+        assert_eq!(
+            (p.title.as_str(), p.year, p.number),
+            ("Chernobyl", Some(2019), None)
+        );
+        let p = parse_name("Rocky - 4");
+        assert_eq!((p.title.as_str(), p.number), ("Rocky - 4", None));
     }
 }
