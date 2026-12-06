@@ -15,7 +15,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::async_runtime::spawn_blocking;
-use tauri::{AppHandle, Emitter, State, WebviewWindowBuilder};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder, WindowEvent, Wry};
 
 type Http = Arc<CachedHttp<UreqHttp>>;
 
@@ -96,10 +98,87 @@ fn settings_get() -> Settings {
 }
 
 #[tauri::command]
-fn settings_set(settings: Settings, http: State<'_, Http>) -> Result<(), String> {
+fn settings_set(settings: Settings, http: State<'_, Http>, app: AppHandle) -> Result<(), String> {
     // A new key or language changes what the source answers.
     http.clear();
-    settings::save(&settings).map_err(|e| e.to_string())
+    settings::save(&settings).map_err(|e| e.to_string())?;
+    if let Some(tray) = app.tray_by_id(TRAY) {
+        let _ = tray.set_visible(settings.background);
+    }
+    Ok(())
+}
+
+const TRAY: &str = "main";
+
+/// The entries of the menu at the icon beside the clock.
+struct TrayItems {
+    open: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
+}
+
+/// The interface knows the user's language; it names the entries.
+#[tauri::command]
+fn tray_labels(open: String, quit: String, items: State<'_, TrayItems>) {
+    let _ = items.open.set_text(open);
+    let _ = items.quit.set_text(quit);
+}
+
+/// Brings the window back from beside the clock.
+fn reveal(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn build_tray(app: &AppHandle, visible: bool) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open File Renamer", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let mut tray = TrayIconBuilder::with_id(TRAY)
+        .tooltip("File Renamer")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => reveal(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                reveal(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?.set_visible(visible)?;
+    app.manage(TrayItems { open, quit });
+    Ok(())
+}
+
+#[tauri::command]
+fn autostart_get() -> Option<bool> {
+    shell::autostart()
+}
+
+#[tauri::command]
+async fn autostart_set(enabled: bool) -> Result<(), String> {
+    blocking(move || shell::set_autostart(enabled)).await?
+}
+
+/// The files and folders among the arguments a program was started with.
+fn paths_among(args: impl Iterator<Item = std::ffi::OsString>) -> Vec<PathBuf> {
+    args.skip(1)
+        .map(PathBuf::from)
+        .filter(|path| path.exists())
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -119,11 +198,7 @@ fn app_info() -> AppInfo {
 /// Files and folders the app was started with, as the Explorer menu does.
 #[tauri::command]
 fn startup_paths() -> Vec<PathBuf> {
-    std::env::args_os()
-        .skip(1)
-        .map(PathBuf::from)
-        .filter(|path| path.exists())
-        .collect()
+    paths_among(std::env::args_os())
 }
 
 #[tauri::command]
@@ -201,7 +276,24 @@ fn main() {
     let handled = Handled::default();
     let handled_thread = handled.clone();
     tauri::Builder::default()
+        // Started a second time, the app that runs already comes to the
+        // front and takes over what the second one was given.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            reveal(app);
+            let paths = paths_among(args.into_iter().map(Into::into));
+            if !paths.is_empty() {
+                let _ = app.emit("open-paths", paths);
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if settings::load().background {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .manage::<Http>(Arc::new(CachedHttp::new(UreqHttp::default())))
         .manage::<Watching>(watching)
         .manage::<Handled>(handled)
@@ -220,7 +312,10 @@ fn main() {
             startup_paths,
             context_menu_get,
             context_menu_set,
-            watch_status
+            watch_status,
+            tray_labels,
+            autostart_get,
+            autostart_set
         ])
         .setup(|app| {
             // The window is built here so that a portable copy can keep the
@@ -236,7 +331,10 @@ fn main() {
             if let Some(data) = history::portable_home() {
                 window = window.data_directory(data.join("webview"));
             }
-            window.build()?;
+            let background = settings::load().background;
+            let hidden = background && std::env::args().any(|arg| arg == shell::HIDDEN);
+            window.visible(!hidden).build()?;
+            build_tray(app.handle(), background)?;
             watch_folders(app.handle().clone(), watching_thread, handled_thread);
             Ok(())
         })

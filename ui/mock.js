@@ -119,6 +119,9 @@
     startup_paths: () => [],
     context_menu_get: () => false,
     context_menu_set: () => null,
+    tray_labels: () => null,
+    autostart_get: () => false,
+    autostart_set: () => null,
     watch_status: () => (settings.watches || []).map((w, i) => ({
       folder: w.folder,
       done: [],

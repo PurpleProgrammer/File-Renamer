@@ -24,6 +24,9 @@ pub struct Settings {
     pub last_view: String,
     /// Template per mode (`movie`, `series`, `music`, `photo`, `general`).
     pub templates: BTreeMap<String, String>,
+    /// Closing the window leaves the app running beside the clock, so that
+    /// the watched folders are still looked after.
+    pub background: bool,
     /// Folders whose new files are renamed without being asked for.
     pub watches: Vec<Watch>,
 }
@@ -39,6 +42,7 @@ impl Default for Settings {
             on_conflict: OnConflict::Skip,
             last_view: String::new(),
             templates: BTreeMap::new(),
+            background: false,
             watches: Vec::new(),
         }
     }
