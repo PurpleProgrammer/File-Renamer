@@ -397,6 +397,15 @@ mod tests {
     }
 
     #[test]
+    fn a_colon_becomes_a_dash_unless_the_template_removes_it() {
+        let mut values = Values::new();
+        values.insert("n".into(), Value::text("Mission: Impossible"));
+        let render = |src: &str| Template::parse(src).unwrap().render(&values).text;
+        assert_eq!(render("{n}"), "Mission - Impossible");
+        assert_eq!(render("{n|replace(:,)}"), "Mission Impossible");
+    }
+
+    #[test]
     fn renders_fields_padding_and_filters() {
         let v = vals(&[
             ("n", Value::text("Dark")),
