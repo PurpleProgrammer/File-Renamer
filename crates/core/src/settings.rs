@@ -30,6 +30,8 @@ pub struct Settings {
     /// Closing the window leaves the app running beside the clock, so that
     /// the watched folders are still looked after.
     pub background: bool,
+    /// Ask the release page for a newer version when the app starts.
+    pub check_updates: bool,
     /// Folders whose new files are renamed without being asked for.
     pub watches: Vec<Watch>,
 }
@@ -47,6 +49,7 @@ impl Default for Settings {
             last_view: String::new(),
             templates: BTreeMap::new(),
             background: false,
+            check_updates: false,
             watches: Vec::new(),
         }
     }
