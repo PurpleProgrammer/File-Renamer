@@ -44,6 +44,7 @@ fn apply_and_undo_roundtrip() {
         id: None,
         picks: Default::default(),
         trust: false,
+        episodes: Default::default(),
     };
     let items = preview(&req, &NoHttp).unwrap();
     assert!(items.iter().all(|i| i.status == Status::Ok));

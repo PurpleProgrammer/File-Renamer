@@ -34,6 +34,14 @@ const state = {
   picks: { movie: {}, series: {} },
   // The row whose list of matches is open: { key, source, focus }.
   chooser: null,
+  // Episodes assigned by hand, by file: { season, number }.
+  episodePicks: {},
+  // The row whose list of episodes is open: { source, id, season }.
+  episodePicker: null,
+  // Episode lists that were loaded, by source, language and series: an array, or a string when loading failed.
+  episodeLists: {},
+  // Groups whose list of missing episodes is unfolded.
+  missingOpen: new Set(),
   rules: [],
   output: null,
   query: { movie: '', series: '' },
@@ -142,10 +150,13 @@ function bind() {
     // Ids belong to one source.
     if (state.picks[state.view]) state.picks[state.view] = {};
     state.chooser = null;
+    state.episodePicker = null;
     refresh();
   });
   $('clear').addEventListener('click', () => {
     state.files[state.view] = [];
+    if (state.view === 'series') state.episodePicks = {};
+    state.episodePicker = null;
     refresh();
   });
   $('output').addEventListener('click', chooseOutput);
@@ -569,6 +580,7 @@ async function refresh() {
         language: state.settings.language || 'en',
         query: state.query[mode] || null,
         picks: state.picks[mode] || {},
+        episodes: mode === 'series' ? state.episodePicks : {},
       },
     });
     if (run !== state.previewRun) return;
@@ -654,11 +666,171 @@ function matchLine(item, previous) {
   toggle.setAttribute('aria-expanded', String(open));
   toggle.addEventListener('click', () => {
     state.chooser = open ? null : { key: group.key, source: item.source, focus: false };
+    state.episodePicker = null;
     renderRows();
   });
   wrap.append(toggle);
   if (open) wrap.append(chooser(group));
   return wrap;
+}
+
+// ---------- Episodes ----------
+
+const EPISODE_BY_HAND = ['no_episode', 'no_episode_number', 'specials_need_tmdb'];
+
+function episodeCode(season, number) {
+  const two = (n) => String(n).padStart(2, '0');
+  return `S${two(season)}E${two(number)}`;
+}
+
+function listKey(id) {
+  return `${$('source').value}:${state.settings.language || 'en'}:${id}`;
+}
+
+// The line under a series file that opens the episode list, to assign an episode by hand.
+// A subtitle beside its video has none: it takes the episode of the video.
+function episodeLine(item) {
+  if (state.view !== 'series' || item.follows) return null;
+  const group = item.group && state.groups.find((g) => g.key === item.group);
+  const id = item.episode?.series ?? group?.chosen;
+  if (!id) return null;
+  const unmatched = item.status === 'no_match' && EPISODE_BY_HAND.includes(item.detail);
+  if (!item.episode && !unmatched) return null;
+
+  const byHand = item.source in state.episodePicks;
+  const open = state.episodePicker?.source === item.source;
+  const wrap = el('div', 'match episode');
+  const toggle = el('button', 'match-toggle', t(unmatched ? 'episode.choose' : byHand ? 'episode.by_hand' : 'episode.change'));
+  toggle.type = 'button';
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.addEventListener('click', () => {
+    state.episodePicker = open ? null : { source: item.source, id, season: item.episode?.season ?? null };
+    state.chooser = null;
+    renderRows();
+  });
+  wrap.append(toggle);
+  if (open) wrap.append(episodePicker(item));
+  return wrap;
+}
+
+// All seasons and episodes of the series. The one that is taken is assigned to this file alone.
+function episodePicker(item) {
+  const picker = state.episodePicker;
+  const form = el('form', 'chooser');
+  const key = listKey(picker.id);
+  const list = state.episodeLists[key];
+  if (list === undefined) {
+    form.append(el('p', 'chooser-none', t('episode.loading')));
+    invoke('episodes', { source: $('source').value, language: state.settings.language || 'en', id: picker.id })
+      .then((episodes) => (state.episodeLists[key] = episodes))
+      .catch((error) => (state.episodeLists[key] = String(error)))
+      .then(() => {
+        if (typeof state.episodeLists[key] === 'string') setTimeout(() => delete state.episodeLists[key], 0);
+        if (state.episodePicker === picker) renderRows();
+      });
+    return form;
+  }
+  if (typeof list === 'string' || !list.length) {
+    form.append(el('p', 'chooser-none', typeof list === 'string' ? explain(list) : t('episode.none')));
+    return form;
+  }
+
+  const seasons = [...new Set(list.map((e) => e.season))];
+  if (!seasons.includes(picker.season)) picker.season = seasons.find((s) => s > 0) ?? seasons[0];
+  const head = el('div', 'chooser-search');
+  const select = el('select');
+  select.setAttribute('aria-label', t('episode.season'));
+  for (const season of seasons) {
+    const count = list.filter((e) => e.season === season).length;
+    const option = el('option', '', `${season === 0 ? t('episode.specials') : t('episode.season_n', { n: season })} (${count})`);
+    option.value = String(season);
+    option.selected = season === picker.season;
+    select.append(option);
+  }
+  select.addEventListener('change', () => {
+    picker.season = Number(select.value);
+    renderRows();
+  });
+  head.append(select);
+  form.append(head);
+
+  // Episodes that other files of the list already hold.
+  const taken = new Map();
+  for (const other of state.items) {
+    if (other === item || other.follows || other.episode?.series !== picker.id) continue;
+    for (let n = other.episode.number; n <= other.episode.last; n += 1) taken.set(`${other.episode.season}:${n}`, baseName(other.source));
+  }
+  const rows = el('div', 'chooser-list');
+  rows.setAttribute('role', 'radiogroup');
+  for (const episode of list.filter((e) => e.season === picker.season)) {
+    const label = el('label', 'choice');
+    const radio = el('input');
+    radio.type = 'radio';
+    radio.name = 'episode';
+    radio.value = String(episode.number);
+    radio.checked = item.episode?.season === episode.season && item.episode.number === episode.number;
+    label.append(radio, el('span', 'code', episodeCode(episode.season, episode.number)), el('span', '', episode.title || t('episode.untitled')));
+    const holder = taken.get(`${episode.season}:${episode.number}`);
+    const more = [episode.airdate, holder && t('episode.taken', { name: holder })].filter(Boolean).join(' · ');
+    if (more) label.append(el('span', 'dim', more));
+    rows.append(label);
+  }
+  form.append(rows);
+
+  const foot = el('div', 'chooser-foot');
+  foot.append(el('span', '', t('episode.one_file')));
+  if (item.source in state.episodePicks) {
+    const reset = el('button', 'btn small quiet', t('chooser.reset'));
+    reset.type = 'button';
+    reset.addEventListener('click', () => {
+      delete state.episodePicks[item.source];
+      state.episodePicker = null;
+      refresh();
+    });
+    foot.append(reset);
+  }
+  const apply = el('button', 'btn small primary', t('chooser.apply'));
+  apply.type = 'submit';
+  foot.append(apply);
+  form.append(foot);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const checked = form.querySelector('input[name="episode"]:checked');
+    if (!checked) return;
+    state.episodePicks[item.source] = { season: picker.season, number: Number(checked.value) };
+    state.episodePicker = null;
+    refresh();
+  });
+  return form;
+}
+
+// Under the list: per series, the broadcast episodes that are not among the files.
+function renderMissing() {
+  const box = $('missing');
+  box.replaceChildren();
+  const groups = state.view === 'series' ? state.groups.filter((g) => g.missing?.length) : [];
+  box.hidden = !groups.length;
+  for (const group of groups) {
+    const chosen = group.choices.find((c) => c.id === group.chosen);
+    const name = chosen ? choiceName(chosen) : group.title;
+    const n = group.missing.length;
+    const details = el('details');
+    details.open = state.missingOpen.has(group.key);
+    details.addEventListener('toggle', () => {
+      if (details.open) state.missingOpen.add(group.key);
+      else state.missingOpen.delete(group.key);
+    });
+    details.append(el('summary', '', t(n === 1 ? 'missing.summary_1' : 'missing.summary', { name, n })));
+    const list = el('ul');
+    for (const episode of group.missing) {
+      const line = el('li');
+      line.append(el('span', 'code', episodeCode(episode.season, episode.number)), ' ', episode.title || t('episode.untitled'));
+      if (episode.airdate) line.append(el('span', 'dim', ` · ${episode.airdate}`));
+      list.append(line);
+    }
+    details.append(list, el('p', 'help', t('missing.help')));
+    box.append(details);
+  }
 }
 
 // The list of matches for one title, with a search for another title. A choice applies to every file of the group.
@@ -762,6 +934,8 @@ function renderRows() {
     }
     const match = matchLine(item, previous);
     if (match) newCell.append(match);
+    const episode = episodeLine(item);
+    if (episode) newCell.append(episode);
     previous = item;
     tr.append(newCell);
 
@@ -771,6 +945,7 @@ function renderRows() {
     x.setAttribute('aria-label', `${t('col.remove')}: ${baseName(item.source)}`);
     x.addEventListener('click', () => {
       state.files[state.view] = state.files[state.view].filter((f) => f !== item.source);
+      delete state.episodePicks[item.source];
       refresh();
     });
     xCell.append(x);
@@ -784,6 +959,7 @@ function renderRows() {
       input.select();
     }
   }
+  renderMissing();
   renderSummary();
 }
 
@@ -990,6 +1166,8 @@ async function go() {
       // The list follows the files to their new names.
       const moved = new Map(report.done.map((c) => [c.from, c.to]));
       state.files[mode] = state.files[mode].map((f) => moved.get(f) || f);
+      // A file under its new name carries its episode in the name.
+      for (const from of moved.keys()) delete state.episodePicks[from];
     }
     if (report.failed.some((f) => f.reason === 'no_trash')) {
       toast(t('toast.no_trash', { n, f: report.failed.length }), report.history_id, true);
