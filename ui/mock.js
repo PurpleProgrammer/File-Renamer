@@ -146,6 +146,17 @@
     autostart_get: () => false,
     autostart_set: () => null,
     episodes: () => structuredClone(darkEpisodes),
+    archives_find: () => [`${dir}/Dark.S01E05.part1.rar`, `${dir}/Musik.zip`, `${dir}/Geheim.7z`],
+    archive_extract: (a) =>
+      new Promise((resolve, reject) =>
+        setTimeout(() => {
+          if (a.path.endsWith('.7z') && !a.password) return reject('needs_password');
+          const many = a.path.endsWith('.zip');
+          const folder = many ? `${a.output || dir}/Musik` : a.output || dir;
+          const files = many ? [`${folder}/01 - track.mp3`, `${folder}/02 - track.mp3`] : [`${folder}/Dark.S01E05.mkv`];
+          resolve([{ archive: a.path, folder, files, skipped: many ? [{ path: 'cover.jpg', reason: 'target_exists' }] : [] }, a.remove && !many]);
+        }, 150),
+      ),
     update_check: () => ({ current: '0.6.0', version: params.get('update') === 'none' ? null : '0.7.0', notes: '', manual: params.get('update') === 'manual' }),
     update_install: () => new Promise(() => {}),
     open_releases: () => null,

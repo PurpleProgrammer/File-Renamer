@@ -1,6 +1,7 @@
 //! `file-renamer` command line.
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use file_renamer_core::archive;
 use file_renamer_core::checksum::{self, Algo, Verdict};
 use file_renamer_core::engine::{self, Group, Item, Mode, Request, Status};
 use file_renamer_core::history::{self, Action, OnConflict};
@@ -32,6 +33,8 @@ enum Command {
     Check(CheckCommand),
     /// Watch folders and rename what arrives there. Runs until it is stopped (Ctrl+C).
     Watch(WatchArgs),
+    /// Unpack ZIP, 7z and RAR archives. Existing files are never overwritten.
+    Extract(ExtractArgs),
     /// List past renames.
     History,
     /// Take back a rename; without an id, the most recent one.
@@ -39,6 +42,25 @@ enum Command {
     /// Show or change settings.
     #[command(subcommand)]
     Config(ConfigCommand),
+}
+
+#[derive(clap::Args)]
+struct ExtractArgs {
+    /// Archives, or folders that hold archives.
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    /// Folder to unpack into. Default: the folder each archive is in.
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// Password for protected archives.
+    #[arg(short, long)]
+    password: Option<String>,
+    /// Look for archives in subfolders too.
+    #[arg(short, long)]
+    recursive: bool,
+    /// Move each archive to the recycle bin once it is completely unpacked.
+    #[arg(long)]
+    delete: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -105,6 +127,9 @@ struct WatchArgs {
     /// has not changed from one look to the next.
     #[arg(long, default_value_t = 30)]
     interval: u64,
+    /// Unpack archives (ZIP, 7z, RAR) that arrive in the folder.
+    #[arg(long)]
+    unpack: bool,
 }
 
 #[derive(Args)]
@@ -219,6 +244,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::Rename(args) => rename(args),
         Command::Watch(args) => watch(args),
         Command::Check(cmd) => check(cmd),
+        Command::Extract(args) => extract(args),
         Command::History => {
             let entries = history::load();
             if entries.is_empty() {
@@ -317,6 +343,7 @@ fn watch(args: WatchArgs) -> Result<ExitCode, String> {
                 output: args.output.map(|o| absolute(&[o]).remove(0)),
                 action,
                 enabled: true,
+                unpack: args.unpack,
             })
         }
         None => None,
@@ -360,6 +387,18 @@ fn watch(args: WatchArgs) -> Result<ExitCode, String> {
         }
         for watch in &watches {
             let pass = watcher.pass(watch, &saved, &http);
+            if pass.unpacked > 0 {
+                println!("  Unpacked {} files from archives.", pass.unpacked);
+            }
+            for waiting in &pass.archives {
+                if said.insert((waiting.path.clone(), waiting.reason.clone())) {
+                    println!(
+                        "  Not unpacked: {} ({})",
+                        name(&waiting.path),
+                        explain_archive(&waiting.reason)
+                    );
+                }
+            }
             for change in &pass.done {
                 println!(
                     "  {}
@@ -700,6 +739,65 @@ fn shown(item: &Item, target: &Path) -> String {
         .unwrap_or(target)
         .display()
         .to_string()
+}
+
+fn extract(args: ExtractArgs) -> Result<ExitCode, String> {
+    let archives = archive::find(&absolute(&args.paths), args.recursive);
+    if archives.is_empty() {
+        return Err("No archives found (ZIP, 7z, RAR).".into());
+    }
+    let output = args.output.map(|o| absolute(&[o]).remove(0));
+    let mut failed = false;
+    for path in &archives {
+        match archive::extract(path, output.as_deref(), args.password.as_deref()) {
+            Ok(outcome) => {
+                println!(
+                    "{}: {} files to {}",
+                    name(path),
+                    outcome.files.len(),
+                    outcome.folder.display()
+                );
+                for skipped in &outcome.skipped {
+                    println!(
+                        "    !  {} ({})",
+                        skipped.path.display(),
+                        explain_archive(&skipped.reason)
+                    );
+                }
+                if args.delete && outcome.skipped.is_empty() {
+                    if let Err(reason) = archive::remove(path) {
+                        eprintln!("    The archive stays: {}", explain_archive(&reason));
+                    }
+                } else if args.delete {
+                    println!("    The archive stays because not everything was unpacked.");
+                }
+            }
+            Err(reason) => {
+                failed = true;
+                eprintln!("{}: {}", name(path), explain_archive(&reason));
+            }
+        }
+    }
+    Ok(if failed {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn explain_archive(reason: &str) -> String {
+    match reason {
+        "needs_password" => {
+            "protected by a password; unpack it with: file-renamer extract --password".into()
+        }
+        "wrong_password" => "the password is wrong".into(),
+        "missing_volume" => "a volume of the archive is missing or cannot be opened".into(),
+        "damaged" => "the archive is damaged or not an archive".into(),
+        "target_exists" => "a file of this name already exists".into(),
+        "unsafe_path" => "its path would lead out of the target folder".into(),
+        "no_trash" => "the drive has no recycle bin".into(),
+        other => other.to_string(),
+    }
 }
 
 fn check(cmd: CheckCommand) -> Result<ExitCode, String> {
