@@ -36,6 +36,7 @@ In all areas:
 - Templates can name what the video file holds: resolution, codecs, audio channels and audio languages, for example `Dune (2021) 1080p H265 DE+EN.mkv`
 - Watched folders (set up in the settings): what arrives there is renamed by itself and, if you like, moved, copied or linked into a target folder, as long as File Renamer is open. A file is touched only once it is completely written. Uncertain matches wait until you confirm them.
 - If you like, File Renamer keeps running as an icon beside the clock after the window is closed and starts with Windows, so that the watched folders are looked after without you (both in the settings)
+- Music without tags: files that lack title or artist in their tags are recognised by their sound (acoustic fingerprint, looked up at AcoustID.org) and named like tagged ones. Needs your own free AcoustID key, entered in the settings; tags that exist are never overruled.
 - Subtitles: the view “Subtitles” (in the terminal: `file-renamer subtitles`) looks for fitting subtitles at OpenSubtitles.com and saves them beside the video as `Film.en.srt`. You choose the languages and their order; existing files are never overwritten. Needs your own free API key from opensubtitles.com, entered in the settings.
 - Episode lists: the whole list of a series, or the episodes missing from your files, can be saved as CSV, JSON, Markdown or text (in the terminal: `file-renamer episodes`).
 - Unpack archives: the view “Unpack” (`file-renamer extract` in the terminal) unpacks ZIP, 7z and RAR, also RAR in several volumes and archives with a password. Existing files are never overwritten; if you like, the unpacked archive goes to the recycle bin. Watched folders can unpack what arrives and then rename it.
@@ -175,7 +176,7 @@ The installers are then under `target/release/bundle`. Because the app can updat
 
 ## Planned until 1.0
 
-- Anime (AniDB), music recognition without tags
+- Anime (AniDB)
 
 ## License
 

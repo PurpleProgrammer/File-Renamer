@@ -1,6 +1,7 @@
 //! Builds the preview: for every file, the name it would get.
 
 use crate::media::{self, AUDIO_EXT, PHOTO_EXT, SUBTITLE_EXT, VIDEO_EXT};
+use crate::music;
 use crate::parse::{
     normalize, parse_name, parse_series_name, similarity, tidy_title, title_within, ParsedName,
 };
@@ -79,6 +80,10 @@ pub struct Request {
     /// Episodes assigned by hand, by file. A subtitle takes the one of its video.
     #[serde(default)]
     pub episodes: HashMap<PathBuf, EpisodePick>,
+    /// The key for AcoustID. With one, music without title or artist in its
+    /// tags is recognised by its sound.
+    #[serde(default)]
+    pub acoustid_key: Option<String>,
 }
 
 /// The episode the user assigned to a file, whatever its name says.
@@ -313,11 +318,16 @@ pub fn plan(req: &Request, http: &dyn Http) -> Result<Plan, Error> {
         Mode::Movie => groups = lookup_movies(req, http, &mut works),
         Mode::Series => groups = lookup_series(req, http, &mut works),
         Mode::Music => {
+            let key = req.acoustid_key.as_deref().filter(|k| !k.trim().is_empty());
             for (work, path) in works.iter_mut().zip(&req.files) {
                 match media::music_values(path, &mut work.values) {
                     Ok(()) => work.matched = "tags".into(),
                     Err(e) if e == "no_tags" => work.problem = Some(e),
                     Err(_) => work.problem = Some("unreadable".into()),
+                }
+                let named = work.values.contains_key("title") && work.values.contains_key("artist");
+                if let Some(key) = key.filter(|_| !named) {
+                    recognise_music(work, path, key, http);
                 }
             }
         }
@@ -527,6 +537,44 @@ fn episode_pick(req: &Request, path: &Path, stem: &str) -> Option<EpisodePick> {
                     .is_some_and(|s| s.eq_ignore_ascii_case(stem))
         })
         .map(|(_, pick)| *pick)
+}
+
+/// Fills in what the tags of a music file leave out, from what the file sounds
+/// like. Tags that are there stay as they are.
+fn recognise_music(work: &mut Work, path: &Path, key: &str, http: &dyn Http) {
+    // A file that cannot be listened to keeps the problem it has.
+    let Ok(sound) = music::sound(path) else {
+        return;
+    };
+    let asked = std::time::Instant::now();
+    let found = music::recognise(http, key, &sound);
+    if asked.elapsed() > std::time::Duration::from_millis(20) {
+        // AcoustID allows three requests a second. An answer this fast was remembered.
+        std::thread::sleep(std::time::Duration::from_millis(350));
+    }
+    match found {
+        Ok(Some(song)) => {
+            let mut put = |name: &str, text: Option<String>| {
+                if let Some(text) = text {
+                    work.values
+                        .entry(name.to_string())
+                        .or_insert(Value::Text(text));
+                }
+            };
+            put("title", Some(song.title));
+            put("artist", Some(song.artist.clone()));
+            put("albumartist", Some(song.artist));
+            put("album", song.album);
+            work.matched = "sound".into();
+            work.problem = None;
+        }
+        Ok(None) => {
+            if work.problem.is_some() {
+                work.problem = Some("not_recognised".into());
+            }
+        }
+        Err(e) => work.problem = Some(e.to_string()),
+    }
 }
 
 /// Every episode of a series in order, for choosing one by hand.
@@ -1206,6 +1254,7 @@ mod tests {
             picks: HashMap::new(),
             trust: false,
             episodes: HashMap::new(),
+            acoustid_key: None,
         }
     }
 
@@ -1395,6 +1444,39 @@ mod tests {
         req.api_key = None;
         let items = preview(&req, &http).unwrap();
         assert_eq!(items[0].detail, "missing_api_key");
+    }
+
+    #[test]
+    fn music_without_tags_is_recognised_by_its_sound() {
+        let dir = tempfile::tempdir().unwrap();
+        let song = dir.path().join("track07.wav");
+        crate::music::tests::tune(&song, 20);
+        let http = FakeHttp::new(vec![(
+            "api.acoustid.org",
+            json!({ "results": [{ "score": 0.95, "recordings": [{
+                "title": "Heroes", "artists": [{ "name": "David Bowie" }],
+                "releasegroups": [{ "title": "Heroes", "type": "Album" }]
+            }]}]}),
+        )]);
+        let mut req = request(Mode::Music, vec![song.clone()]);
+        req.template = Some("{artist}/{album}/{artist} - {title}".into());
+
+        // Without a key nothing is asked, and the file says why it has no name.
+        let items = preview(&req, &http).unwrap();
+        assert_eq!(items[0].detail, "no_tags");
+        assert!(http.calls.lock().unwrap().is_empty());
+
+        req.acoustid_key = Some("key".into());
+        let items = preview(&req, &http).unwrap();
+        assert_eq!(items[0].status, Status::Ok, "{}", items[0].detail);
+        assert_eq!(items[0].matched, "sound");
+        let target = items[0].target.clone().unwrap();
+        assert!(target.ends_with("David Bowie/Heroes/David Bowie - Heroes.wav"));
+
+        // A sound nobody knows leaves the file alone.
+        let unknown = FakeHttp::new(vec![("api.acoustid.org", json!({ "results": [] }))]);
+        let items = preview(&req, &unknown).unwrap();
+        assert_eq!(items[0].detail, "not_recognised");
     }
 
     #[test]

@@ -34,6 +34,9 @@ pub struct Settings {
     pub check_updates: bool,
     /// Folders whose new files are renamed without being asked for.
     pub watches: Vec<Watch>,
+    /// The key of the user's own application at AcoustID.org, for recognising
+    /// music without tags by its sound.
+    pub acoustid_key: String,
     /// The key of the user's own API consumer at OpenSubtitles.com.
     pub opensubtitles_key: String,
     /// Login at OpenSubtitles.com, for the account's full daily allowance.
@@ -79,6 +82,7 @@ impl Default for Settings {
             background: false,
             check_updates: false,
             watches: Vec::new(),
+            acoustid_key: String::new(),
             opensubtitles_key: String::new(),
             opensubtitles_user: String::new(),
             opensubtitles_password: String::new(),

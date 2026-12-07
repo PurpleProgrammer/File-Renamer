@@ -275,6 +275,7 @@ function bind() {
     event.preventDefault();
     Object.assign(state.settings, {
       tmdb_key: $('set-key').value.trim(),
+      acoustid_key: $('set-acoustid').value.trim(),
       opensubtitles_key: $('set-os-key').value.trim(),
       opensubtitles_user: $('set-os-user').value.trim(),
       opensubtitles_password: $('set-os-password').value,
@@ -333,6 +334,7 @@ function show(view) {
     renderHistory();
   } else if (view === 'settings') {
     $('set-key').value = state.settings.tmdb_key || '';
+    $('set-acoustid').value = state.settings.acoustid_key || '';
     $('set-os-key').value = state.settings.opensubtitles_key || '';
     $('set-os-user').value = state.settings.opensubtitles_user || '';
     $('set-os-password').value = state.settings.opensubtitles_password || '';

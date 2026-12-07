@@ -45,6 +45,7 @@ fn apply_and_undo_roundtrip() {
         picks: Default::default(),
         trust: false,
         episodes: Default::default(),
+        acoustid_key: None,
     };
     let items = preview(&req, &NoHttp).unwrap();
     assert!(items.iter().all(|i| i.status == Status::Ok));
