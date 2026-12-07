@@ -20,7 +20,7 @@ Dazu in allen Bereichen:
 - Vorschau mit Markierung der Wörter, die neu in den Namen kommen
 - Umbenennen, Kopieren, Hardlink oder symbolische Verknüpfung, oder nur testen
 - Zielordner und Unterordner über die Vorlage (`/` beginnt einen Ordner)
-- Erkennung belegter und doppelter Namen: überspringen, nummerieren oder ersetzen. Eine ersetzte Datei kommt in den Papierkorb; auf Laufwerken ohne Papierkorb (Netzlaufwerk, USB-Stick) wird nicht ersetzt
+- Erkennung belegter und doppelter Namen: überspringen, nummerieren oder ersetzen. Eine ersetzte Datei kommt in den Papierkorb; auf Laufwerken ohne Papierkorb (Netzlaufwerk, USB-Stick) wird nicht ersetzt, ausser eine Einstellung (im Terminal `--no-trash`) erlaubt es: Dann wird die vorhandene Datei dort endgültig gelöscht
 - Verlauf mit Rückgängig, auch nach einem Neustart
 - Untertitel behalten Sprache und Art (`Film.de.srt`, `Film.de.forced.srt`)
 - Titel, Staffel und Jahr aus dem Ordnernamen, wenn sie im Dateinamen fehlen (`Inception (2010)/movie.mkv`, `Dark/Staffel 2/E05.mkv`)

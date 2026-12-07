@@ -38,6 +38,10 @@ pub struct Change {
     /// A file that had this name before went to the recycle bin.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub replaced: bool,
+    /// The file that had this name before was deleted for good: its drive has
+    /// no recycle bin and the user allowed replacing there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lost: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73,6 +77,9 @@ pub struct UndoReport {
     /// Names whose earlier file was replaced; that file is in the recycle bin.
     #[serde(default)]
     pub in_trash: Vec<PathBuf>,
+    /// Names whose earlier file was replaced for good; it cannot be brought back.
+    #[serde(default)]
+    pub lost: Vec<PathBuf>,
 }
 
 const MAX_ENTRIES: usize = 200;
@@ -318,8 +325,16 @@ fn symlink(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// Carries out the preview. Only items with a target that are `Ok` or `Conflict` are touched.
-pub fn apply(items: &[Item], action: Action, on_conflict: OnConflict) -> ApplyReport {
-    apply_in(&home(), items, action, on_conflict)
+///
+/// `without_trash` allows replacing a file on a drive that has no recycle bin;
+/// that file is then deleted for good. Elsewhere it makes no difference.
+pub fn apply(
+    items: &[Item],
+    action: Action,
+    on_conflict: OnConflict,
+    without_trash: bool,
+) -> ApplyReport {
+    apply_in(&home(), items, action, on_conflict, without_trash)
 }
 
 /// [`apply`] with the history kept in `home`.
@@ -328,6 +343,7 @@ pub(crate) fn apply_in(
     items: &[Item],
     action: Action,
     on_conflict: OnConflict,
+    without_trash: bool,
 ) -> ApplyReport {
     let mut report = ApplyReport {
         action,
@@ -365,7 +381,14 @@ pub(crate) fn apply_in(
                 Some((planned, actual)) => to = beside(&to, planned, actual),
             }
         }
-        let got = apply_one(&item.source, to, action, on_conflict, &mut report);
+        let got = apply_one(
+            &item.source,
+            to,
+            action,
+            on_conflict,
+            without_trash,
+            &mut report,
+        );
         if let (Some(change), Some(journal)) = (report.done.last().filter(|_| got), &mut journal) {
             let _ = journal.add(change);
         }
@@ -400,12 +423,24 @@ fn beside(subtitle: &Path, planned: &Path, actual: &Path) -> PathBuf {
 
 /// Carries out one change and files it in the report. True when it was made.
 /// Puts a file that is about to be replaced into the recycle bin. Where there
-/// is none the file stays: replacing it could not be taken back.
-fn discard(path: &Path) -> Result<(), String> {
-    if !has_recycle_bin(path) {
+/// is none the file stays, since replacing it could not be taken back, unless
+/// the user allowed it with `without_trash`. True when the file is gone for good.
+fn discard(path: &Path, without_trash: bool) -> Result<bool, String> {
+    discard_on(path, has_recycle_bin(path), without_trash)
+}
+
+fn discard_on(path: &Path, recycle_bin: bool, without_trash: bool) -> Result<bool, String> {
+    if recycle_bin {
+        return trash::delete(path)
+            .map(|()| false)
+            .map_err(|_| "no_trash".to_string());
+    }
+    if !without_trash {
         return Err("no_trash".into());
     }
-    trash::delete(path).map_err(|_| "no_trash".to_string())
+    fs::remove_file(path)
+        .map(|()| true)
+        .map_err(|e| e.to_string())
 }
 
 /// Windows deletes for good, without saying so, on drives that have no recycle
@@ -448,6 +483,7 @@ fn apply_one(
     mut to: PathBuf,
     action: Action,
     on_conflict: OnConflict,
+    without_trash: bool,
     report: &mut ApplyReport,
 ) -> bool {
     if !from.exists() {
@@ -465,6 +501,7 @@ fn apply_one(
             || (action == Action::Test
                 && report.done.iter().any(|c| same_ignoring_case(&c.to, &to))));
     let mut replaced = false;
+    let mut lost = false;
     if taken {
         match on_conflict {
             OnConflict::Skip => {
@@ -477,15 +514,18 @@ fn apply_one(
             OnConflict::Index => to = free_name(&to),
             OnConflict::Overwrite => {
                 if action != Action::Test {
-                    if let Err(reason) = discard(&to) {
-                        report.failed.push(Failure {
-                            path: from.to_path_buf(),
-                            reason,
-                        });
-                        return false;
+                    match discard(&to, without_trash) {
+                        Ok(for_good) => lost = for_good,
+                        Err(reason) => {
+                            report.failed.push(Failure {
+                                path: from.to_path_buf(),
+                                reason,
+                            });
+                            return false;
+                        }
                     }
                 }
-                replaced = true;
+                replaced = !lost;
             }
         }
     }
@@ -510,6 +550,7 @@ fn apply_one(
                 from: from.to_path_buf(),
                 to,
                 replaced,
+                lost,
             });
             true
         }
@@ -556,7 +597,13 @@ fn push_entry(
 
 /// Takes back one history entry; without an id, the most recent one that is still in effect.
 pub fn undo(id: Option<&str>) -> Result<UndoReport, Error> {
-    let mut entries = load();
+    undo_in(&home(), id)
+}
+
+/// [`undo`] with the history kept in `home`.
+fn undo_in(home: &Path, id: Option<&str>) -> Result<UndoReport, Error> {
+    recover(home);
+    let mut entries = read(home);
     let index = match id {
         Some(id) => entries.iter().position(|e| e.id == id),
         None => entries.iter().rposition(|e| !e.undone),
@@ -571,6 +618,7 @@ pub fn undo(id: Option<&str>) -> Result<UndoReport, Error> {
         restored: 0,
         failed: Vec::new(),
         in_trash: Vec::new(),
+        lost: Vec::new(),
     };
     for change in entry.changes.iter().rev() {
         let result = (|| -> std::io::Result<()> {
@@ -601,6 +649,9 @@ pub fn undo(id: Option<&str>) -> Result<UndoReport, Error> {
                 if change.replaced && entry.action != Action::Test {
                     report.in_trash.push(change.to.clone());
                 }
+                if change.lost {
+                    report.lost.push(change.to.clone());
+                }
             }
             Err(e) => report.failed.push(Failure {
                 path: change.to.clone(),
@@ -609,7 +660,7 @@ pub fn undo(id: Option<&str>) -> Result<UndoReport, Error> {
         }
     }
     entries[index].undone = report.failed.is_empty();
-    save(&home(), &entries)?;
+    save(home, &entries)?;
     Ok(report)
 }
 
@@ -661,6 +712,7 @@ mod tests {
             from: home.join(format!("old{n}.mkv")),
             to: home.join(format!("new{n}.mkv")),
             replaced: false,
+            lost: false,
         };
         let mut journal = Journal::start(home, Action::Move).unwrap();
         journal.add(&change(1)).unwrap();
@@ -729,14 +781,14 @@ mod tests {
 
         // The video keeps its name, so the subtitle keeps its own.
         let (_dir, items) = setup();
-        let report = apply(&items, Action::Test, OnConflict::Skip);
+        let report = apply(&items, Action::Test, OnConflict::Skip, false);
         assert!(report.done.is_empty());
         let reasons: Vec<&str> = report.skipped.iter().map(|f| f.reason.as_str()).collect();
         assert_eq!(reasons, ["target_exists", "video_not_renamed"]);
 
         // The video gets a number, and the subtitle the same one.
         let (_dir, items) = setup();
-        let report = apply(&items, Action::Test, OnConflict::Index);
+        let report = apply(&items, Action::Test, OnConflict::Index, false);
         assert_eq!(
             names(&report),
             ["Dune (2021) (2).mkv", "Dune (2021) (2).de.srt"]
@@ -744,7 +796,7 @@ mod tests {
 
         // The video replaces the file that was there; the subtitle keeps the planned name.
         let (_dir, items) = setup();
-        let report = apply(&items, Action::Test, OnConflict::Overwrite);
+        let report = apply(&items, Action::Test, OnConflict::Overwrite, false);
         assert_eq!(names(&report), ["Dune (2021).mkv", "Dune (2021).de.srt"]);
     }
 
@@ -763,7 +815,7 @@ mod tests {
             group: "dune".into(),
             follows: None,
         };
-        let report = apply(&[item], Action::Test, OnConflict::Overwrite);
+        let report = apply(&[item], Action::Test, OnConflict::Overwrite, false);
         assert!(report.done.is_empty() && report.failed.is_empty());
         assert!(from.exists() && !to.exists());
     }
@@ -788,7 +840,7 @@ mod tests {
             group: String::new(),
             follows: None,
         };
-        let report = apply(&[item], Action::Test, OnConflict::Skip);
+        let report = apply(&[item], Action::Test, OnConflict::Skip, false);
         assert_eq!(report.skipped.len(), 1);
         assert_eq!(fs::read(&to).unwrap(), b"old");
     }
@@ -821,6 +873,7 @@ mod tests {
             to.clone(),
             Action::Move,
             OnConflict::Overwrite,
+            false,
             &mut report,
         );
         if !done {
@@ -842,6 +895,37 @@ mod tests {
             assert!(!binned.is_empty());
             let _ = trash::os_limited::purge_all(binned);
         }
+    }
+
+    #[test]
+    fn without_a_recycle_bin_a_file_is_replaced_only_when_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old.txt");
+        fs::write(&old, b"old").unwrap();
+        assert_eq!(discard_on(&old, false, false), Err("no_trash".to_string()));
+        assert!(old.exists());
+        assert_eq!(discard_on(&old, false, true), Ok(true));
+        assert!(!old.exists());
+    }
+
+    #[test]
+    fn undo_names_the_files_that_were_replaced_for_good() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let (from, to) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+        fs::write(&to, b"new").unwrap();
+        let change = Change {
+            from: from.clone(),
+            to: to.clone(),
+            replaced: false,
+            lost: true,
+        };
+        let id = record(&home, Action::Move, &[change]).unwrap();
+        let report = undo_in(&home, Some(&id)).unwrap();
+        assert_eq!(report.restored, 1);
+        assert_eq!(report.lost, vec![to]);
+        assert!(report.in_trash.is_empty());
+        assert!(from.exists());
     }
 
     #[cfg(windows)]

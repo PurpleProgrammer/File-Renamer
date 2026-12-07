@@ -52,7 +52,11 @@ async fn apply(
     on_conflict: OnConflict,
     handled: State<'_, Handled>,
 ) -> Result<ApplyReport, String> {
-    let report = blocking(move || history::apply(&items, action, on_conflict)).await?;
+    let report = blocking(move || {
+        let without_trash = settings::load().replace_without_trash;
+        history::apply(&items, action, on_conflict, without_trash)
+    })
+    .await?;
     // A copy or link leaves the original where it is. In a watched folder it
     // would go on waiting for the user, who has just dealt with it.
     if let Ok(mut handled) = handled.lock() {
