@@ -10,6 +10,7 @@ pub mod engine;
 pub mod episodes;
 pub mod history;
 pub mod media;
+pub mod music;
 pub mod parse;
 pub mod provider;
 pub mod rules;

@@ -43,6 +43,8 @@ async fn preview(mut request: Request, http: State<'_, Http>) -> Result<Plan, St
             let key = settings::load().tmdb_key;
             request.api_key = (!key.is_empty()).then_some(key);
         }
+        let key = settings::load().acoustid_key;
+        request.acoustid_key = (!key.is_empty()).then_some(key);
         engine::plan(&request, http.as_ref()).map_err(|e| e.to_string())
     })
     .await?

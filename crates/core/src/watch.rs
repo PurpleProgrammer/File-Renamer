@@ -315,6 +315,7 @@ impl Watcher {
             picks: HashMap::new(),
             trust: false,
             episodes: HashMap::new(),
+            acoustid_key: Some(settings.acoustid_key.clone()),
         };
         let items = match engine::plan(&request, http) {
             Ok(plan) => plan.items,

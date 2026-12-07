@@ -279,7 +279,7 @@ enum CheckCommand {
 enum ConfigCommand {
     /// Show settings and where they are stored.
     Show,
-    /// Set a value: tmdb-key, language, series-source, opensubtitles-key,
+    /// Set a value: tmdb-key, language, series-source, acoustid-key, opensubtitles-key,
     /// opensubtitles-user, opensubtitles-password, subtitle-languages.
     Set { key: String, value: String },
 }
@@ -580,6 +580,7 @@ fn rename(args: RenameArgs) -> Result<ExitCode, String> {
         picks: Default::default(),
         trust: args.accept_unsure,
         episodes: Default::default(),
+        acoustid_key: Some(saved.acoustid_key).filter(|k| !k.is_empty()),
     };
     let plan = engine::plan(&request, &UreqHttp::default()).map_err(|e| e.to_string())?;
     let items = plan.items;
@@ -686,7 +687,9 @@ fn explain(detail: &str) -> String {
         "no_episode_number" => "no season and episode in the file name".into(),
         "movies_need_tmdb" => "movies need --source tmdb".into(),
         "missing_values" => format!("no value for: {rest}"),
-        "no_tags" => "the file has no tags".into(),
+        "no_tags" => "the file has no tags; with an AcoustID key it is recognised by its sound (file-renamer config set acoustid-key <KEY>)".into(),
+        "not_recognised" => "the file has no tags, and AcoustID does not know its sound".into(),
+        "acoustid_key_rejected" => "AcoustID rejected the request; check the key".into(),
         "unreadable" => "the file could not be read".into(),
         "no_date" => "no date found".into(),
         "empty_name" => "the new name would be empty".into(),
@@ -1114,6 +1117,7 @@ fn config(cmd: ConfigCommand) -> Result<ExitCode, String> {
             );
             println!("language:      {}", s.language);
             let state = |text: &str| if text.is_empty() { "not set" } else { "set" };
+            println!("acoustid-key:           {}", state(&s.acoustid_key));
             println!("opensubtitles-key:      {}", state(&s.opensubtitles_key));
             println!("opensubtitles-user:     {}", state(&s.opensubtitles_user));
             println!(
@@ -1127,6 +1131,7 @@ fn config(cmd: ConfigCommand) -> Result<ExitCode, String> {
             match key.as_str() {
                 "tmdb-key" => s.tmdb_key = value.trim().to_string(),
                 "language" => s.language = value.trim().to_string(),
+                "acoustid-key" => s.acoustid_key = value.trim().to_string(),
                 "opensubtitles-key" => s.opensubtitles_key = value.trim().to_string(),
                 "opensubtitles-user" => s.opensubtitles_user = value.trim().to_string(),
                 "opensubtitles-password" => s.opensubtitles_password = value,
@@ -1140,7 +1145,7 @@ fn config(cmd: ConfigCommand) -> Result<ExitCode, String> {
                         _ => return Err("series-source is tmdb or tvmaze.".into()),
                     }
                 }
-                _ => return Err("Known keys: tmdb-key, language, series-source, opensubtitles-key, opensubtitles-user, opensubtitles-password, subtitle-languages.".into()),
+                _ => return Err("Known keys: tmdb-key, language, series-source, acoustid-key, opensubtitles-key, opensubtitles-user, opensubtitles-password, subtitle-languages.".into()),
             }
             settings::save(&s).map_err(|e| e.to_string())?;
             println!("Saved.");
