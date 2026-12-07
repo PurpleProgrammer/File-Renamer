@@ -146,3 +146,21 @@ pub fn set_context_menu(enabled: bool, label: &str) -> Result<(), String> {
         Err("unsupported".into())
     }
 }
+
+/// Opens a web address in the user's browser. Only for addresses the app itself names.
+pub fn open_url(url: &str) -> Result<(), String> {
+    let mut command = if cfg!(windows) {
+        let mut command = std::process::Command::new("rundll32");
+        command.args(["url.dll,FileProtocolHandler", url]);
+        command
+    } else if cfg!(target_os = "macos") {
+        let mut command = std::process::Command::new("open");
+        command.arg(url);
+        command
+    } else {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(url);
+        command
+    };
+    command.spawn().map(|_| ()).map_err(|e| e.to_string())
+}

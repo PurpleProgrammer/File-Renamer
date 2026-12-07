@@ -41,7 +41,13 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the files the app updates itself from. The key has no password.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
+          # latest.json in the release tells the app which version is current.
+          # On Windows it names the setup.exe, which installs for the user alone.
+          updaterJsonPreferNsis: true
           tauriScript: npx --yes @tauri-apps/cli@2
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('File Renamer {0}', github.ref_name) || '' }}
@@ -55,7 +61,7 @@ jobs:
           New-Item -ItemType Directory -Force $folder | Out-Null
           Copy-Item target/release/file-renamer-app.exe "$folder/File Renamer.exe"
           Copy-Item target/release/file-renamer.exe $folder
-          Copy-Item README.md $folder
+          Copy-Item README.md, README.de.md $folder
           Set-Content "$folder/portable.txt" "With this file next to the program, File Renamer keeps its settings and history in the folder 'data' beside it. Delete the file to use the settings folder of your user account instead."
           $zip = "File.Renamer_${version}_x64-portable.zip"
           Compress-Archive -Path $folder -DestinationPath $zip

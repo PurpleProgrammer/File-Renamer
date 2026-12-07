@@ -40,6 +40,8 @@ const state = {
   episodePicker: null,
   // Episode lists that were loaded, by source, language and series: an array, or a string when loading failed.
   episodeLists: {},
+  // The search for a newer version: what is running, what was found.
+  update: { busy: null, found: null, error: null, checked: false },
   // Groups whose list of missing episodes is unfolded.
   missingOpen: new Set(),
   rules: [],
@@ -82,6 +84,7 @@ async function start() {
       addPaths(event.payload.paths || []);
     });
     listen('watch', (event) => watched(event.payload || []));
+    listen('update-progress', (event) => updateProgress(event.payload));
     // The app was started again while it was running, perhaps with a folder.
     listen('open-paths', (event) => {
       if (!isRename()) show(MODES.includes(state.settings.last_view) ? state.settings.last_view : 'movie');
@@ -116,6 +119,7 @@ async function start() {
   nameTray();
   const given = await invoke('startup_paths');
   if (given.length) addPaths(given);
+  if (state.settings.check_updates) checkUpdate(true);
 }
 
 function dropZone() {
@@ -196,6 +200,13 @@ function bind() {
     }
   });
 
+  $('update-check').addEventListener('click', () => checkUpdate(false));
+  $('update-install').addEventListener('click', installUpdate);
+  $('update-page').addEventListener('click', () => invoke('open_releases').catch(fail));
+  $('set-updates').addEventListener('change', () => {
+    state.settings.check_updates = $('set-updates').checked;
+    saveSettings(false);
+  });
   $('set-no-trash').addEventListener('change', () => {
     state.settings.replace_without_trash = $('set-no-trash').checked;
     saveSettings(false);
@@ -295,6 +306,8 @@ function show(view) {
       $('set-menu').checked = on === true;
     });
     $('set-no-trash').checked = !!state.settings.replace_without_trash;
+    $('set-updates').checked = !!state.settings.check_updates;
+    renderUpdate();
     renderBackground();
     renderWatches();
     invoke('watch_status').then((passes) => {
@@ -407,6 +420,61 @@ async function addPaths(paths) {
 }
 
 const unique = (list) => [...new Set(list)];
+
+// ---------- Updates ----------
+
+// Looks for a newer version. `quiet` is the look at start: it speaks up only when there is one.
+async function checkUpdate(quiet) {
+  if (state.update.busy) return;
+  state.update = { busy: 'check', found: null, error: null, checked: false };
+  renderUpdate();
+  try {
+    const info = await invoke('update_check');
+    state.update = { busy: null, found: info.version ? info : null, error: null, checked: true };
+    if (quiet && info.version) toast(t('update.toast', { v: info.version }));
+  } catch (error) {
+    state.update = { busy: null, found: null, error: quiet ? null : String(error), checked: false };
+  }
+  renderUpdate();
+}
+
+async function installUpdate() {
+  if (state.update.busy || !state.update.found) return;
+  state.update.busy = 'install';
+  state.update.percent = null;
+  renderUpdate();
+  try {
+    // The app ends and starts again from here; on Windows the installer takes over.
+    await invoke('update_install');
+  } catch (error) {
+    // The version found is used up; the next search finds it again.
+    state.update = { busy: null, found: null, error: String(error), checked: false };
+    renderUpdate();
+  }
+}
+
+function updateProgress(progress) {
+  if (state.update.busy !== 'install') return;
+  state.update.percent = progress.total ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : null;
+  renderUpdate();
+}
+
+function renderUpdate() {
+  const { busy, found, error, checked, percent } = state.update;
+  const install = $('update-install');
+  $('update-check').disabled = !!busy;
+  install.hidden = !found || found.manual;
+  install.disabled = !!busy;
+  if (found) install.textContent = t('update.install', { v: found.version });
+  $('update-page').hidden = !found;
+  let status = '';
+  if (busy === 'check') status = t('update.checking');
+  else if (busy === 'install') status = percent === null || percent === undefined ? t('update.loading') : t('update.loading_n', { n: percent });
+  else if (error) status = t('update.failed', { msg: /release JSON/.test(error) ? t('update.unreachable') : /signature/i.test(error) ? t('update.bad_signature') : error });
+  else if (found) status = t(found.manual ? 'update.found_manual' : 'update.found', { v: found.version, c: found.current });
+  else if (checked) status = t('update.latest');
+  $('update-status').textContent = status;
+}
 
 // ---------- Running in the background ----------
 
