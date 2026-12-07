@@ -296,6 +296,7 @@ function renderChips() {
   for (const text of PLACEHOLDERS[state.view]) {
     const chip = el('button', 'chip', text);
     chip.type = 'button';
+    explainOnHover(chip, describePlaceholder(text, state.view));
     chip.addEventListener('click', () => {
       const input = $('template');
       const [from, to] = [input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length];
@@ -305,6 +306,56 @@ function renderChips() {
     });
     box.append(chip);
   }
+}
+
+// What a placeholder chip stands for, one line per part: the value, its format, its filters, the brackets.
+function describePlaceholder(text, mode) {
+  if (text === '/') return [t('ph.slash')];
+  const optional = text.startsWith('[') && text.endsWith(']');
+  const field = /\{([^{}]+)\}/.exec(text);
+  if (!field) return [];
+  const [head, ...filters] = field[1].split('|');
+  const colon = head.indexOf(':');
+  const key = (colon < 0 ? head : head.slice(0, colon)).trim();
+  const spec = colon < 0 ? '' : head.slice(colon + 1).trim();
+  const lines = [];
+  const meaning = [`ph.${mode}.${key}`, `ph.${key}`].find(hasText);
+  if (meaning) lines.push(t(meaning));
+  if (/^\d+$/.test(spec)) lines.push(t('ph.width', { n: String(Number(spec)) }));
+  else if (spec.includes('%')) lines.push(t('ph.dateformat'));
+  for (const filter of filters) {
+    const call = /^\s*(\w+)\s*(?:\((.*)\))?\s*$/.exec(filter);
+    if (!call || !hasText(`ph.filter.${call[1]}`)) continue;
+    const [a = '', b = ''] = (call[2] ?? '').split(',');
+    const result = b ? t('ph.filter.replace_with', { b }) : t('ph.filter.replace_none');
+    lines.push(t(`ph.filter.${call[1]}`, { a, b: result }));
+  }
+  if (optional) lines.push(t('ph.optional'));
+  return lines;
+}
+
+// Shows the lines in a small box under the element while the pointer or the keyboard focus rests on it.
+function explainOnHover(target, lines) {
+  if (!lines.length) return;
+  target.setAttribute('aria-description', lines.join(' '));
+  const show = () => {
+    const tip = $('tip');
+    tip.replaceChildren(...lines.map((line) => el('p', '', line)));
+    tip.hidden = false;
+    const at = target.getBoundingClientRect();
+    const size = tip.getBoundingClientRect();
+    const left = Math.max(8, Math.min(at.left, window.innerWidth - size.width - 8));
+    const below = at.bottom + 6;
+    tip.style.left = `${left}px`;
+    tip.style.top = `${below + size.height > window.innerHeight - 8 ? at.top - size.height - 6 : below}px`;
+  };
+  const hide = () => ($('tip').hidden = true);
+  target.addEventListener('mouseenter', show);
+  target.addEventListener('focus', show);
+  target.addEventListener('mouseleave', hide);
+  target.addEventListener('blur', hide);
+  target.addEventListener('click', hide);
+  target.addEventListener('keydown', (event) => event.key === 'Escape' && hide());
 }
 
 // ---------- Files ----------
