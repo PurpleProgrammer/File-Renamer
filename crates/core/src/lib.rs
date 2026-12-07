@@ -7,6 +7,7 @@
 pub mod archive;
 pub mod checksum;
 pub mod engine;
+pub mod episodes;
 pub mod history;
 pub mod media;
 pub mod parse;

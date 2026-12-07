@@ -146,6 +146,7 @@
     autostart_get: () => false,
     autostart_set: () => null,
     episodes: () => structuredClone(darkEpisodes),
+    episodes_export: () => null,
     archives_find: () => [`${dir}/Dark.S01E05.part1.rar`, `${dir}/Musik.zip`, `${dir}/Geheim.7z`],
     archive_extract: (a) =>
       new Promise((resolve, reject) =>

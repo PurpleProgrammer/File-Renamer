@@ -4,8 +4,9 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use file_renamer_core::archive;
 use file_renamer_core::checksum::{self, Algo, Verdict};
 use file_renamer_core::engine::{self, Group, Item, Mode, Request, Status};
+use file_renamer_core::episodes::{self, ListFormat};
 use file_renamer_core::history::{self, Action, OnConflict};
-use file_renamer_core::provider::{Source, UreqHttp};
+use file_renamer_core::provider::{Lookup, Source, UreqHttp};
 use file_renamer_core::rules::{CaseMode, Position, Rule};
 use file_renamer_core::settings;
 use file_renamer_core::watch::{self, Watch, Watcher};
@@ -35,6 +36,8 @@ enum Command {
     Watch(WatchArgs),
     /// Unpack ZIP, 7z and RAR archives. Existing files are never overwritten.
     Extract(ExtractArgs),
+    /// Show the episode list of a series, or save it as CSV, JSON, Markdown or text.
+    Episodes(EpisodesArgs),
     /// List past renames.
     History,
     /// Take back a rename; without an id, the most recent one.
@@ -42,6 +45,38 @@ enum Command {
     /// Show or change settings.
     #[command(subcommand)]
     Config(ConfigCommand),
+}
+
+#[derive(clap::Args)]
+struct EpisodesArgs {
+    /// Name of the series.
+    title: String,
+    /// Year the series began, to tell namesakes apart.
+    #[arg(short, long)]
+    year: Option<i32>,
+    /// Only this season; 0 means the specials.
+    #[arg(short, long)]
+    season: Option<u32>,
+    /// File to write. Its ending chooses the format: .csv, .json, .md or .txt.
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// Format when no file is given.
+    #[arg(short, long, value_enum, default_value = "text")]
+    format: ListArg,
+    /// Online source. Default: the configured source for series.
+    #[arg(long, value_enum)]
+    source: Option<SourceArg>,
+    /// Language for titles, e.g. de or en.
+    #[arg(long)]
+    lang: Option<String>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ListArg {
+    Text,
+    Csv,
+    Json,
+    Markdown,
 }
 
 #[derive(clap::Args)]
@@ -245,6 +280,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::Watch(args) => watch(args),
         Command::Check(cmd) => check(cmd),
         Command::Extract(args) => extract(args),
+        Command::Episodes(args) => episode_list(args),
         Command::History => {
             let entries = history::load();
             if entries.is_empty() {
@@ -739,6 +775,59 @@ fn shown(item: &Item, target: &Path) -> String {
         .unwrap_or(target)
         .display()
         .to_string()
+}
+
+fn episode_list(args: EpisodesArgs) -> Result<ExitCode, String> {
+    let saved = settings::load();
+    let source = match args.source {
+        Some(SourceArg::Tmdb) => Source::Tmdb,
+        Some(SourceArg::Tvmaze) => Source::Tvmaze,
+        None => saved.series_source,
+    };
+    let http = UreqHttp::default();
+    let lookup = Lookup {
+        http: &http,
+        source,
+        api_key: Some(saved.tmdb_key.clone()).filter(|key| !key.is_empty()),
+        language: args.lang.unwrap_or(saved.language),
+    };
+    let found = lookup
+        .search_series(&args.title, args.year)
+        .map_err(|e| explain(&e.to_string()))?;
+    let Some(series) = found.first() else {
+        return Err(format!("No series found for \"{}\".", args.title));
+    };
+    let mut list = lookup
+        .all_episodes(series.id)
+        .map_err(|e| explain(&e.to_string()))?;
+    list.sort_by_key(|e| (e.season, e.number));
+    if let Some(season) = args.season {
+        list.retain(|e| e.season == season);
+    }
+    if list.is_empty() {
+        return Err(format!("No episodes found for {}.", series.name));
+    }
+    // What was matched goes to the error stream, so that the list can be piped on.
+    let year = series.year.map(|y| format!(" ({y})")).unwrap_or_default();
+    eprintln!("{}{year}: {} episodes", series.name, list.len());
+    match args.output {
+        Some(path) => {
+            let path = absolute(&[path]).remove(0);
+            episodes::export(&path, &series.name, &list)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            eprintln!("Saved to {}", path.display());
+        }
+        None => {
+            let format = match args.format {
+                ListArg::Text => ListFormat::Text,
+                ListArg::Csv => ListFormat::Csv,
+                ListArg::Json => ListFormat::Json,
+                ListArg::Markdown => ListFormat::Markdown,
+            };
+            print!("{}", episodes::render(&series.name, &list, format));
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn extract(args: ExtractArgs) -> Result<ExitCode, String> {

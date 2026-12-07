@@ -939,6 +939,9 @@ function episodePicker(item) {
     renderRows();
   });
   head.append(select);
+  const group = state.groups.find((g) => g.key === item.group);
+  const chosen = group?.choices.find((c) => c.id === picker.id);
+  head.append(exportButton(t('episode.export'), chosen ? chosen.title : group?.title || '', list));
   form.append(head);
 
   // Episodes that other files of the list already hold.
@@ -991,6 +994,35 @@ function episodePicker(item) {
   return form;
 }
 
+// Asks where to save an episode list and writes it; the file ending chooses the format.
+async function exportEpisodes(series, episodes, suffix) {
+  const first = state.files.series[0];
+  const safe = `${series}${suffix || ''}`.replace(/[<>:"/\\|?*]/g, ' ').replace(/ +/g, ' ').trim();
+  try {
+    const path = await dialog.save({
+      defaultPath: `${first ? `${dirName(first)}/` : ''}${safe}.csv`,
+      filters: [
+        { name: 'CSV', extensions: ['csv'] },
+        { name: 'JSON', extensions: ['json'] },
+        { name: 'Markdown', extensions: ['md'] },
+        { name: 'Text', extensions: ['txt'] },
+      ],
+    });
+    if (!path) return;
+    await invoke('episodes_export', { path, series, episodes });
+    toast(t('episode.exported', { n: episodes.length, name: baseName(path) }));
+  } catch (error) {
+    fail(error);
+  }
+}
+
+function exportButton(label, series, episodes, suffix) {
+  const button = el('button', 'btn small quiet', label);
+  button.type = 'button';
+  button.addEventListener('click', () => exportEpisodes(series, episodes, suffix));
+  return button;
+}
+
 // Under the list: per series, the broadcast episodes that are not among the files.
 function renderMissing() {
   const box = $('missing');
@@ -1015,7 +1047,9 @@ function renderMissing() {
       if (episode.airdate) line.append(el('span', 'dim', ` · ${episode.airdate}`));
       list.append(line);
     }
-    details.append(list, el('p', 'help', t('missing.help')));
+    const help = el('p', 'help', `${t('missing.help')} `);
+    help.append(exportButton(t('missing.export'), chosen ? chosen.title : group.title, group.missing, ` - ${t('missing.suffix')}`));
+    details.append(list, help);
     box.append(details);
   }
 }
