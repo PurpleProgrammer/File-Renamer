@@ -870,8 +870,9 @@ fn fetch_subtitles(args: SubtitlesArgs) -> Result<ExitCode, String> {
                 ];
                 let marks: Vec<&str> = marks.iter().filter(|m| m.0).map(|m| m.1).collect();
                 println!(
-                    "    {}  {}  ({} downloads{}{})",
+                    "    {}  {}  {}  ({} downloads{}{})",
                     f.language,
+                    f.title,
                     f.release,
                     f.downloads,
                     if marks.is_empty() { "" } else { ", " },

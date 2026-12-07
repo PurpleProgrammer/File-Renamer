@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 const HOST: &str = "api.opensubtitles.com";
 /// A subtitle file is text; anything larger is not one.
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
+/// From this likeness on, an offer's title counts as the title that was asked for.
+const TITLE_FITS: f64 = 0.85;
 
 /// The network as this module needs it, so that it can be tested without one.
 /// Errors are codes: `subtitle_key_rejected`, `subtitle_quota`, `rate_limited`,
@@ -183,6 +185,51 @@ pub struct Found {
     pub exact: bool,
     /// Translated by a machine.
     pub machine: bool,
+    /// The film or series the subtitle belongs to, e.g. `Dark (2017)`.
+    #[serde(default)]
+    pub title: String,
+}
+
+/// What a video's name says, for asking and for judging the answers.
+struct Wanted {
+    title: String,
+    year: Option<i32>,
+    episode: Option<(u32, u32)>,
+    /// The words of the name in lower case: `1080p`, `web`, the release group.
+    words: Vec<String>,
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+fn wanted_of(video: &Path) -> Wanted {
+    let stem = video
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let series = parse::parse_series_name(&stem);
+    match (series.season, series.episode) {
+        (Some(season), Some(episode)) => Wanted {
+            title: series.title,
+            year: None,
+            episode: Some((season, episode)),
+            words: words(&stem),
+        },
+        _ => {
+            let film = parse::parse_name(&stem);
+            Wanted {
+                title: film.title,
+                year: film.year,
+                episode: None,
+                words: words(&stem),
+            }
+        }
+    }
 }
 
 /// The fingerprint OpenSubtitles knows video files by. Files under 128 KiB have none.
@@ -221,34 +268,28 @@ pub fn languages(text: &str) -> Vec<String> {
 
 /// The query for a video. Parameters are sorted and in lower case, as the
 /// service asks, so that it need not redirect.
-fn query(video: &Path, wanted: &[String]) -> String {
-    let stem = video
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let episode = parse::parse_series_name(&stem);
-    let is_episode = episode.season.is_some() && episode.episode.is_some();
-    let name = if is_episode {
-        episode
-    } else {
-        parse::parse_name(&stem)
-    };
+fn query(video: &Path, name: &Wanted, wanted: &[String]) -> String {
     let mut sorted = wanted.to_vec();
     sorted.sort();
     let mut params: Vec<(&str, String)> = Vec::new();
-    if is_episode {
-        params.push(("episode_number", name.episode.unwrap_or(0).to_string()));
+    if let Some((_, episode)) = name.episode {
+        params.push(("episode_number", episode.to_string()));
     }
     params.push(("languages", sorted.join(",")));
     if let Some(hash) = moviehash(video) {
         params.push(("moviehash", hash));
     }
     params.push(("query", name.title.to_lowercase()));
-    if is_episode {
-        params.push(("season_number", name.season.unwrap_or(0).to_string()));
+    if let Some((season, _)) = name.episode {
+        params.push(("season_number", season.to_string()));
     }
-    params.push(("type", if is_episode { "episode" } else { "movie" }.into()));
-    if let Some(year) = name.year.filter(|_| !is_episode) {
+    let kind = if name.episode.is_some() {
+        "episode"
+    } else {
+        "movie"
+    };
+    params.push(("type", kind.into()));
+    if let Some(year) = name.year {
         params.push(("year", year.to_string()));
     }
     params
@@ -260,8 +301,12 @@ fn query(video: &Path, wanted: &[String]) -> String {
 }
 
 /// The subtitles on offer for a video in the wanted languages, best first:
-/// by language as wanted, then those made for exactly this file, then those
-/// by people rather than machines, from trusted uploaders, and the most used.
+/// by language as wanted, then those made for exactly this file, those by
+/// people rather than machines, those whose release is named most like the
+/// file, those not written for the hearing impaired, from trusted uploaders,
+/// and the most used. The search is by words, so "Dark" also brings "Dark
+/// Matter": offers for another title are left out where one for this title
+/// exists.
 pub fn search(
     net: &dyn Net,
     account: &Account,
@@ -270,10 +315,16 @@ pub fn search(
     wanted: &[String],
 ) -> Result<Vec<Found>, String> {
     let mut bearer = String::new();
-    let url = format!("{}?{}", session.url("/subtitles"), query(video, wanted));
+    let name = wanted_of(video);
+    let url = format!(
+        "{}?{}",
+        session.url("/subtitles"),
+        query(video, &name, wanted)
+    );
     let answer = net.json(false, &url, &session.headers(account, &mut bearer), None)?;
     let flag = |a: &Json, key: &str| a.get(key).and_then(Json::as_bool).unwrap_or(false);
-    let mut found: Vec<Found> = answer
+    // Each offer with how well its title fits and how much its release is named like the file.
+    let mut found: Vec<(Found, f64, usize)> = answer
         .get("data")
         .and_then(Json::as_array)
         .map(|a| a.as_slice())
@@ -282,35 +333,74 @@ pub fn search(
         .filter_map(|entry| {
             let a = entry.get("attributes")?;
             let file = a.get("files")?.as_array()?.first()?;
-            Some(Found {
+            let details = a.get("feature_details");
+            let text = |key: &str| {
+                details
+                    .and_then(|d| d.get(key))
+                    .and_then(Json::as_str)
+                    .unwrap_or("")
+            };
+            let title = match text("parent_title") {
+                "" => text("title"),
+                parent => parent,
+            };
+            let year = details
+                .and_then(|d| d.get("year"))
+                .and_then(Json::as_i64)
+                .filter(|year| *year > 0);
+            let mut fit = if title.is_empty() {
+                0.0
+            } else {
+                parse::similarity(title, &name.title)
+            };
+            // A film of the same name from another year is another film.
+            if let (Some(want), Some(have)) = (name.year, year) {
+                if (i64::from(want) - have).abs() > 1 {
+                    fit = fit.min(0.5);
+                }
+            }
+            let release = a
+                .get("release")
+                .and_then(Json::as_str)
+                .or_else(|| file.get("file_name").and_then(Json::as_str))
+                .unwrap_or("")
+                .to_string();
+            let own = words(&release);
+            let shared = name.words.iter().filter(|w| own.contains(w)).count();
+            let found = Found {
+                title: match year {
+                    Some(year) if !title.is_empty() => format!("{title} ({year})"),
+                    _ => title.to_string(),
+                },
                 file_id: file.get("file_id")?.as_u64()?,
                 language: a.get("language")?.as_str()?.to_lowercase(),
-                release: a
-                    .get("release")
-                    .and_then(Json::as_str)
-                    .or_else(|| file.get("file_name").and_then(Json::as_str))
-                    .unwrap_or("")
-                    .to_string(),
+                release,
                 downloads: a.get("download_count").and_then(Json::as_u64).unwrap_or(0),
                 hearing_impaired: flag(a, "hearing_impaired"),
                 trusted: flag(a, "from_trusted"),
                 exact: flag(a, "moviehash_match"),
                 machine: flag(a, "ai_translated") || flag(a, "machine_translated"),
-            })
+            };
+            Some((found, fit, shared))
         })
         .collect();
+    if found.iter().any(|(_, fit, _)| *fit >= TITLE_FITS) {
+        found.retain(|(_, fit, _)| *fit >= TITLE_FITS);
+    }
     let rank = |language: &str| {
         wanted
             .iter()
             .position(|w| w == language)
             .unwrap_or(wanted.len())
     };
-    found.sort_by(|a, b| {
-        (rank(&a.language), !a.exact, a.machine, !a.trusted)
-            .cmp(&(rank(&b.language), !b.exact, b.machine, !b.trusted))
+    found.sort_by(|(a, _, a_shared), (b, _, b_shared)| {
+        (rank(&a.language), !a.exact, a.machine)
+            .cmp(&(rank(&b.language), !b.exact, b.machine))
+            .then(b_shared.cmp(a_shared))
+            .then((a.hearing_impaired, !a.trusted).cmp(&(b.hearing_impaired, !b.trusted)))
             .then(b.downloads.cmp(&a.downloads))
     });
-    Ok(found)
+    Ok(found.into_iter().map(|(found, _, _)| found).collect())
 }
 
 /// Where the subtitle of a video in a language goes: `Film.de.srt` beside `Film.mkv`.
@@ -416,8 +506,14 @@ mod tests {
             }
             if url.contains("/subtitles?") {
                 let entry = |id: u64, lang: &str, n: u64, exact: bool, ai: bool| {
+                    let (parent, release) = match id {
+                        5 => ("Dark Matter", "Dark.Matter.S01E05.German.1080p".to_string()),
+                        6 => ("Dark", "Dark.S01E05.German.1080p.WEB".to_string()),
+                        _ => ("Dark", format!("rel{id}")),
+                    };
                     json!({ "attributes": {
-                        "language": lang, "release": format!("rel{id}"), "download_count": n,
+                        "feature_details": { "parent_title": parent, "title": "Truths", "year": 2017 },
+                        "language": lang, "release": release, "download_count": n,
                         "from_trusted": false, "moviehash_match": exact, "ai_translated": ai,
                         "files": [{ "file_id": id, "file_name": "x.srt" }]
                     }})
@@ -427,6 +523,8 @@ mod tests {
                     entry(2, "de", 5, false, true),
                     entry(3, "de", 40, false, false),
                     entry(4, "en", 1, true, false),
+                    entry(5, "de", 99999, false, false),
+                    entry(6, "de", 2, false, false),
                     { "attributes": { "language": "de", "files": [] } }
                 ]}));
             }
@@ -474,7 +572,9 @@ mod tests {
         assert_eq!(wanted, ["de", "en"]);
         let found = search(&net, &account(), &session, &video, &wanted).unwrap();
         let ids: Vec<u64> = found.iter().map(|f| f.file_id).collect();
-        assert_eq!(ids, [3, 2, 4, 1]);
+        // Not 5: that is another series. 6 is named most like the file.
+        assert_eq!(ids, [6, 3, 2, 4, 1]);
+        assert_eq!(found[0].title, "Dark (2017)");
         let calls = net.calls.lock().unwrap();
         assert_eq!(calls.len(), 2);
         assert!(calls[0].starts_with("POST https://api.opensubtitles.com/api/v1/login auth=false"));
@@ -485,7 +585,8 @@ mod tests {
 
     #[test]
     fn a_film_is_asked_for_with_its_year() {
-        let q = query(Path::new("Heat.1995.1080p.BluRay.mkv"), &["en".into()]);
+        let video = Path::new("Heat.1995.1080p.BluRay.mkv");
+        let q = query(video, &wanted_of(video), &["en".into()]);
         assert_eq!(q, "languages=en&query=heat&type=movie&year=1995");
     }
 
@@ -504,6 +605,7 @@ mod tests {
             trusted: false,
             exact: false,
             machine: false,
+            title: String::new(),
         };
         let session = Session::default();
         assert!(!has_subtitle(&video, "de"));

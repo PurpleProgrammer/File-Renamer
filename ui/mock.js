@@ -152,7 +152,7 @@
       new Promise((resolve) =>
         setTimeout(() => {
           if (a.path.includes('Urlaub')) return resolve([]);
-          const offer = (file_id, language, release, downloads, more) => ({ file_id, language, release, downloads, hearing_impaired: false, trusted: true, exact: false, machine: false, ...more });
+          const offer = (file_id, language, release, downloads, more) => ({ file_id, language, release, downloads, hearing_impaired: false, trusted: true, exact: false, machine: false, title: 'Dark (2017)', ...more });
           resolve([offer(1, 'de', 'Dark.S01E05.German.1080p.WEB', 4211, { exact: true }), offer(2, 'de', 'Dark.S01E05.720p.NF', 310, { hearing_impaired: true }), offer(3, 'en', 'Dark.S01E05.WEBRip', 15020)]);
         }, 120),
       ),

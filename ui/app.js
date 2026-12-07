@@ -587,7 +587,7 @@ function renderSubtitles() {
       });
       cell.append(select);
       const offer = row.offers[row.pick];
-      cell.append(el('div', 'sub', t('subs.count', { n: row.offers.length, d: offer.downloads })));
+      cell.append(el('div', 'sub', `${offer.title ? `${offer.title} · ` : ''}${t('subs.count', { n: row.offers.length, d: offer.downloads })}`));
       if (row.error) cell.append(el('div', 'reason', subtitleReason(row.error)));
     }
     tr.append(cell);
