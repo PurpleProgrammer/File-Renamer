@@ -447,8 +447,8 @@ async function installUpdate() {
     // The app ends and starts again from here; on Windows the installer takes over.
     await invoke('update_install');
   } catch (error) {
-    state.update.busy = null;
-    state.update.error = String(error);
+    // The version found is used up; the next search finds it again.
+    state.update = { busy: null, found: null, error: String(error), checked: false };
     renderUpdate();
   }
 }
@@ -470,7 +470,7 @@ function renderUpdate() {
   let status = '';
   if (busy === 'check') status = t('update.checking');
   else if (busy === 'install') status = percent === null || percent === undefined ? t('update.loading') : t('update.loading_n', { n: percent });
-  else if (error) status = t('update.failed', { msg: error });
+  else if (error) status = t('update.failed', { msg: /release JSON/.test(error) ? t('update.unreachable') : /signature/i.test(error) ? t('update.bad_signature') : error });
   else if (found) status = t(found.manual ? 'update.found_manual' : 'update.found', { v: found.version, c: found.current });
   else if (checked) status = t('update.latest');
   $('update-status').textContent = status;
