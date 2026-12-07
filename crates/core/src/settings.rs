@@ -20,6 +20,9 @@ pub struct Settings {
     pub series_source: Source,
     pub action: Action,
     pub on_conflict: OnConflict,
+    /// Replace files on drives without a recycle bin too (network shares,
+    /// memory sticks). The file that is replaced there is deleted for good.
+    pub replace_without_trash: bool,
     /// The view that was open last (`movie`, `series`, ...); the app starts with it.
     pub last_view: String,
     /// Template per mode (`movie`, `series`, `music`, `photo`, `general`).
@@ -40,6 +43,7 @@ impl Default for Settings {
             series_source: Source::Tvmaze,
             action: Action::Move,
             on_conflict: OnConflict::Skip,
+            replace_without_trash: false,
             last_view: String::new(),
             templates: BTreeMap::new(),
             background: false,

@@ -185,6 +185,10 @@ function bind() {
     }
   });
 
+  $('set-no-trash').addEventListener('change', () => {
+    state.settings.replace_without_trash = $('set-no-trash').checked;
+    saveSettings(false);
+  });
   $('set-background').addEventListener('change', async () => {
     state.settings.background = $('set-background').checked;
     await saveSettings(false);
@@ -279,6 +283,7 @@ function show(view) {
       $('set-menu-field').hidden = on === null;
       $('set-menu').checked = on === true;
     });
+    $('set-no-trash').checked = !!state.settings.replace_without_trash;
     renderBackground();
     renderWatches();
     invoke('watch_status').then((passes) => {
@@ -992,6 +997,8 @@ async function go() {
       toast(t('toast.partial', { n, s: report.skipped.length, f: report.failed.length }), report.history_id, true);
     } else if (action === 'test') {
       toast(t('toast.test', { n }));
+    } else if (report.done.some((c) => c.lost)) {
+      toast(t('toast.done_lost', { n, r: report.done.filter((c) => c.lost).length }), report.history_id);
     } else {
       const key = action === 'move' ? 'toast.done' : action === 'copy' ? 'toast.done_copy' : 'toast.done_link';
       toast(t(key, { n }), report.history_id);
@@ -1012,6 +1019,7 @@ async function undo(id) {
       for (const mode of MODES) state.files[mode] = state.files[mode].map((f) => back.get(f) || f);
     }
     if (report.failed.length) toast(t('toast.undo_failed', { n: report.restored, f: report.failed.length }), null, true);
+    else if (report.lost && report.lost.length) toast(t('toast.undone_lost', { n: report.restored, r: report.lost.length }), null, true);
     else if (report.in_trash && report.in_trash.length) toast(t('toast.undone_trash', { n: report.restored, r: report.in_trash.length }));
     else toast(t('toast.undone', { n: report.restored }));
   } catch (error) {

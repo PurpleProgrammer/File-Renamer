@@ -49,12 +49,12 @@ fn apply_and_undo_roundtrip() {
     assert!(items.iter().all(|i| i.status == Status::Ok));
 
     // Test mode changes nothing and records nothing.
-    let dry = apply(&items, Action::Test, OnConflict::Skip);
+    let dry = apply(&items, Action::Test, OnConflict::Skip, false);
     assert_eq!(dry.done.len(), 2);
     assert!(a.exists() && dry.history_id.is_none() && load().is_empty());
 
     // Move, then undo: files and folders are back as before.
-    let moved = apply(&items, Action::Move, OnConflict::Skip);
+    let moved = apply(&items, Action::Move, OnConflict::Skip, false);
     assert_eq!(moved.done.len(), 2);
     let target = dir.path().join("out/work/a one.txt");
     assert!(target.exists() && !a.exists());
@@ -65,16 +65,16 @@ fn apply_and_undo_roundtrip() {
     assert!(undo(None).is_err());
 
     // Copy keeps the originals; undo removes the copies.
-    let copied = apply(&items, Action::Copy, OnConflict::Skip);
+    let copied = apply(&items, Action::Copy, OnConflict::Skip, false);
     assert_eq!(copied.done.len(), 2);
     assert!(a.exists() && target.exists());
 
     // A second run meets existing targets: skip, then index.
     let again = preview(&req, &NoHttp).unwrap();
     assert!(again.iter().all(|i| i.status == Status::Conflict));
-    let skipped = apply(&again, Action::Copy, OnConflict::Skip);
+    let skipped = apply(&again, Action::Copy, OnConflict::Skip, false);
     assert_eq!((skipped.done.len(), skipped.skipped.len()), (0, 2));
-    let indexed = apply(&again, Action::Copy, OnConflict::Index);
+    let indexed = apply(&again, Action::Copy, OnConflict::Index, false);
     assert!(dir.path().join("out/work/a one (2).txt").exists());
     assert_eq!(indexed.done.len(), 2);
     undo(indexed.history_id.as_deref()).unwrap();
@@ -83,7 +83,7 @@ fn apply_and_undo_roundtrip() {
     // Hard links share content with the original.
     req.output = Some(dir.path().join("links"));
     let links = preview(&req, &NoHttp).unwrap();
-    let linked = apply(&links, Action::Hardlink, OnConflict::Skip);
+    let linked = apply(&links, Action::Hardlink, OnConflict::Skip, false);
     assert_eq!(linked.done.len(), 2);
     assert_eq!(
         fs::read(dir.path().join("links/work/b two.txt")).unwrap(),
@@ -96,7 +96,7 @@ fn apply_and_undo_roundtrip() {
     req.rules.clear();
     let upper = preview(&req, &NoHttp).unwrap();
     assert_eq!(upper[0].status, Status::Ok);
-    let done = apply(&upper, Action::Move, OnConflict::Skip);
+    let done = apply(&upper, Action::Move, OnConflict::Skip, false);
     assert_eq!(done.done.len(), 2);
     assert!(work.join("A_ONE.txt").exists());
 }
