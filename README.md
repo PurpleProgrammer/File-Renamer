@@ -36,6 +36,7 @@ In all areas:
 - Templates can name what the video file holds: resolution, codecs, audio channels and audio languages, for example `Dune (2021) 1080p H265 DE+EN.mkv`
 - Watched folders (set up in the settings): what arrives there is renamed by itself and, if you like, moved, copied or linked into a target folder, as long as File Renamer is open. A file is touched only once it is completely written. Uncertain matches wait until you confirm them.
 - If you like, File Renamer keeps running as an icon beside the clock after the window is closed and starts with Windows, so that the watched folders are looked after without you (both in the settings)
+- Unpack archives: the view “Unpack” (`file-renamer extract` in the terminal) unpacks ZIP, 7z and RAR, also RAR in several volumes and archives with a password. Existing files are never overwritten; if you like, the unpacked archive goes to the recycle bin. Watched folders can unpack what arrives and then rename it.
 - Placeholders explain themselves: rest the pointer on a placeholder under the name template and it says what it stands for
 - Updates in the settings: “Check for updates” asks the release page; one click downloads the new version, checks its signature and starts again (see [Updates](#updates))
 - If a run breaks off, what was already renamed stays in the history and can be undone
@@ -92,6 +93,12 @@ file-renamer watch "D:\Downloads\Series" --mode series --output "E:\Series" --ac
 ```
 
 `watch` runs until you stop it with Ctrl+C and looks every 30 seconds. Without a folder it watches the folders from the app's settings. Only one program watches at a time: either the app or the command line.
+
+```bash
+file-renamer extract "D:\Downloads" --recursive --delete
+```
+
+Unpacks every archive in the folder beside itself and moves each archive to the recycle bin once it is completely unpacked. `--password` opens protected archives, `--output` sets another target folder.
 
 ```bash
 file-renamer undo
@@ -156,7 +163,6 @@ The installers are then under `target/release/bundle`. Because the app can updat
 
 - Export episode lists
 - Search and download subtitles
-- Unpack archives
 - Anime (AniDB), music recognition without tags
 
 ## License
@@ -165,4 +171,4 @@ File Renamer is released under the [MIT License](LICENSE). The fonts in `ui/font
 
 ## Origin
 
-File Renamer is an independent new development. Its range of functions follows common renaming tools; code, graphics and texts of other programs are not included. Fonts: Instrument Sans and IBM Plex Mono (SIL Open Font License, see `ui/fonts`).
+File Renamer is an independent new development. Its range of functions follows common renaming tools; code, graphics and texts of other programs are not included. Fonts: Instrument Sans and IBM Plex Mono (SIL Open Font License, see `ui/fonts`). RAR archives are read with the UnRAR source by Alexander Roshal, which may be used to unpack RAR archives but not to build a RAR compatible archiver.

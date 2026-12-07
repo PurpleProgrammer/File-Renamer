@@ -40,6 +40,8 @@ const state = {
   episodePicker: null,
   // Episode lists that were loaded, by source, language and series: an array, or a string when loading failed.
   episodeLists: {},
+  // Archives to unpack: rows of { path, state, outcome, removed, error }; state is waiting, working, done or failed.
+  archives: { rows: [], output: null, busy: false },
   // The search for a newer version: what is running, what was found.
   update: { busy: null, found: null, error: null, checked: false },
   // Groups whose list of missing episodes is unfolded.
@@ -125,6 +127,7 @@ async function start() {
 function dropZone() {
   if (isRename()) return $('drop-rename');
   if (state.view === 'checksums') return $('drop-sums');
+  if (state.view === 'archives') return $('drop-archives');
   return null;
 }
 
@@ -183,6 +186,23 @@ function bind() {
     refresh();
   });
 
+  $('arc-files').addEventListener('click', () => pick('files'));
+  $('arc-folder').addEventListener('click', () => pick('folder'));
+  $('arc-output').addEventListener('click', async (event) => {
+    state.archives.output = event.shiftKey ? null : (await dialog.open({ directory: true })) || null;
+    renderArchives();
+  });
+  $('arc-clear').addEventListener('click', () => {
+    if (state.archives.busy) return;
+    state.archives.rows = [];
+    renderArchives();
+  });
+  $('arc-go').addEventListener('click', unpackArchives);
+  $('arc-rename').addEventListener('click', () => {
+    const files = state.archives.rows.flatMap((row) => row.outcome?.files || []);
+    show(MODES.includes(state.settings.last_view) ? state.settings.last_view : 'movie');
+    addPaths(files);
+  });
   $('sum-files').addEventListener('click', () => pick('files'));
   $('sum-folder').addEventListener('click', () => pick('folder'));
   $('sum-algo').addEventListener('change', computeSums);
@@ -235,7 +255,7 @@ function bind() {
     if (!folder) return;
     const watches = state.settings.watches || (state.settings.watches = []);
     if (watches.some((w) => w.folder === folder)) return;
-    watches.push({ folder, mode: MODES.includes(state.settings.last_view) && state.settings.last_view !== 'general' ? state.settings.last_view : 'movie', output: null, action: 'move', enabled: true });
+    watches.push({ folder, mode: MODES.includes(state.settings.last_view) && state.settings.last_view !== 'general' ? state.settings.last_view : 'movie', output: null, action: 'move', enabled: true, unpack: false });
     await saveSettings(false);
     renderWatches();
   });
@@ -273,7 +293,7 @@ function show(view) {
     else b.removeAttribute('aria-current');
   });
   $('view-rename').hidden = !isRename();
-  for (const page of ['checksums', 'history', 'settings']) $(`view-${page}`).hidden = view !== page;
+  for (const page of ['archives', 'checksums', 'history', 'settings']) $(`view-${page}`).hidden = view !== page;
 
   if (isRename()) {
     if (state.settings.last_view !== view) {
@@ -314,6 +334,8 @@ function show(view) {
       state.watched = passes || [];
       renderWatches();
     });
+  } else if (view === 'archives') {
+    renderArchives();
   } else if (view === 'checksums') {
     renderSums();
   }
@@ -409,6 +431,14 @@ async function addPaths(paths) {
       computeSums();
       return;
     }
+    if (state.view === 'archives') {
+      const found = await invoke('archives_find', { paths });
+      const known = new Set(state.archives.rows.map((row) => row.path));
+      for (const path of found) if (!known.has(path)) state.archives.rows.push({ path, state: 'waiting' });
+      if (!found.length) toast(t('arc.none'), null, true);
+      renderArchives();
+      return;
+    }
     if (!isRename()) show('general');
     const mode = state.view;
     const files = await invoke('expand', { paths, recursive: $('recursive').checked, mode });
@@ -420,6 +450,77 @@ async function addPaths(paths) {
 }
 
 const unique = (list) => [...new Set(list)];
+
+// ---------- Archives ----------
+
+// Unpacks the waiting archives one after the other, so that each row shows how it went.
+async function unpackArchives() {
+  const box = state.archives;
+  if (box.busy) return;
+  box.busy = true;
+  const password = $('arc-password').value || null;
+  const remove = $('arc-remove').checked;
+  for (const row of box.rows) {
+    if (row.state === 'done') continue;
+    row.state = 'working';
+    renderArchives();
+    try {
+      const [outcome, removed] = await invoke('archive_extract', { path: row.path, output: box.output, password, remove });
+      Object.assign(row, { state: 'done', outcome, removed, error: null });
+    } catch (error) {
+      Object.assign(row, { state: 'failed', error: String(error) });
+    }
+  }
+  box.busy = false;
+  renderArchives();
+  const done = box.rows.filter((row) => row.state === 'done');
+  const files = done.reduce((n, row) => n + row.outcome.files.length, 0);
+  const failed = box.rows.length - done.length;
+  toast(t(failed ? 'arc.toast_partial' : 'arc.toast', { n: files, a: done.length, f: failed }), null, failed > 0);
+}
+
+function archiveReason(code) {
+  return hasText(`arc.why.${code}`) ? t(`arc.why.${code}`) : code;
+}
+
+function renderArchives() {
+  const { rows, output, busy } = state.archives;
+  $('arc-empty').hidden = rows.length > 0;
+  $('arc-table').hidden = rows.length === 0;
+  const button = $('arc-output');
+  button.textContent = output ? t('output.set', { name: baseName(output) }) : t('arc.output_same');
+  button.title = output ? `${output}\n${t('output.reset')}: Shift` : '';
+  const open = rows.filter((row) => row.state !== 'done').length;
+  $('arc-go').disabled = busy || open === 0;
+  $('arc-go').textContent = open === 0 ? t('arc.go_0') : open === 1 ? t('arc.go_1') : t('arc.go', { n: open });
+  $('arc-clear').disabled = busy;
+  const files = rows.reduce((n, row) => n + (row.outcome?.files.length || 0), 0);
+  $('arc-after').hidden = busy || files === 0;
+  $('arc-rename').textContent = files === 1 ? t('arc.rename_1') : t('arc.rename', { n: files });
+
+  const body = $('arc-rows');
+  body.replaceChildren();
+  for (const row of rows) {
+    const tr = el('tr', row.state === 'failed' ? 'row-no_match' : '');
+    const name = el('td');
+    name.append(el('div', 'name', baseName(row.path)), el('div', 'sub', dirName(row.path)));
+    tr.append(name);
+    const result = el('td');
+    if (row.state === 'waiting') result.append(el('span', 'sub', t('arc.waiting')));
+    else if (row.state === 'working') result.append(el('span', 'sub', t('arc.working')));
+    else if (row.state === 'failed') result.append(el('div', 'reason', archiveReason(row.error)));
+    else {
+      const n = row.outcome.files.length;
+      result.append(el('div', 'name', t(n === 1 ? 'arc.done_1' : 'arc.done', { n, folder: row.outcome.folder })));
+      if (row.removed) result.append(el('div', 'sub', t('arc.removed')));
+      for (const skipped of row.outcome.skipped) {
+        result.append(el('div', 'sub', `${skipped.path}: ${archiveReason(skipped.reason)}`));
+      }
+    }
+    tr.append(result);
+    body.append(tr);
+  }
+}
 
 // ---------- Updates ----------
 
@@ -564,7 +665,17 @@ function renderWatches() {
       else watch.output = (await dialog.open({ directory: true })) || null;
       save();
     });
-    row.append(target, el('span', 'spacer'));
+    row.append(target);
+    const unpack = el('label', 'check');
+    const unpackBox = el('input');
+    unpackBox.type = 'checkbox';
+    unpackBox.checked = !!watch.unpack;
+    unpackBox.addEventListener('change', () => {
+      watch.unpack = unpackBox.checked;
+      save();
+    });
+    unpack.append(unpackBox, el('span', null, t('watch.unpack')));
+    row.append(unpack, el('span', 'spacer'));
     const remove = el('button', 'btn small', t('watch.remove'));
     remove.type = 'button';
     remove.addEventListener('click', () => {
@@ -607,6 +718,14 @@ function renderWatches() {
       line.textContent = t('watch.idle');
     }
     card.append(line);
+    // Archives that could not be unpacked have a line of their own: they are not renamed, so "show" does not fit.
+    if (watch.enabled !== false && pass?.archives?.length) {
+      const packed = el('div', 'watch-state bad');
+      packed.textContent = pass.archives
+        .map((a) => `${baseName(a.path)}: ${a.reason === 'needs_password' ? t('arc.watch_password') : archiveReason(a.reason)}`)
+        .join(' · ');
+      card.append(packed);
+    }
     box.append(card);
   });
 }
