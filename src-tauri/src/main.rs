@@ -63,6 +63,16 @@ async fn episodes(
     .await?
 }
 
+/// Saves an episode list; the ending of the file name chooses the format.
+#[tauri::command]
+async fn episodes_export(
+    path: PathBuf,
+    series: String,
+    episodes: Vec<Episode>,
+) -> Result<(), String> {
+    blocking(move || file_renamer_core::episodes::export(&path, &series, &episodes)).await?
+}
+
 #[tauri::command]
 async fn apply(
     items: Vec<Item>,
@@ -455,6 +465,7 @@ fn main() {
             tray_labels,
             autostart_get,
             autostart_set,
+            episodes_export,
             archives_find,
             archive_extract,
             update_check,

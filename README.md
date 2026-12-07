@@ -36,6 +36,7 @@ In all areas:
 - Templates can name what the video file holds: resolution, codecs, audio channels and audio languages, for example `Dune (2021) 1080p H265 DE+EN.mkv`
 - Watched folders (set up in the settings): what arrives there is renamed by itself and, if you like, moved, copied or linked into a target folder, as long as File Renamer is open. A file is touched only once it is completely written. Uncertain matches wait until you confirm them.
 - If you like, File Renamer keeps running as an icon beside the clock after the window is closed and starts with Windows, so that the watched folders are looked after without you (both in the settings)
+- Episode lists: the whole list of a series, or the episodes missing from your files, can be saved as CSV, JSON, Markdown or text (in the terminal: `file-renamer episodes`).
 - Unpack archives: the view “Unpack” (`file-renamer extract` in the terminal) unpacks ZIP, 7z and RAR, also RAR in several volumes and archives with a password. Existing files are never overwritten; if you like, the unpacked archive goes to the recycle bin. Watched folders can unpack what arrives and then rename it.
 - Placeholders explain themselves: rest the pointer on a placeholder under the name template and it says what it stands for
 - Updates in the settings: “Check for updates” asks the release page; one click downloads the new version, checks its signature and starts again (see [Updates](#updates))
@@ -93,6 +94,12 @@ file-renamer watch "D:\Downloads\Series" --mode series --output "E:\Series" --ac
 ```
 
 `watch` runs until you stop it with Ctrl+C and looks every 30 seconds. Without a folder it watches the folders from the app's settings. Only one program watches at a time: either the app or the command line.
+
+```bash
+file-renamer episodes "Dark" --season 1 --output dark.csv
+```
+
+Saves the episode list of a series; the file ending chooses the format (`.csv`, `.json`, `.md`, `.txt`). Without `--output` the list is printed.
 
 ```bash
 file-renamer extract "D:\Downloads" --recursive --delete
@@ -161,7 +168,6 @@ The installers are then under `target/release/bundle`. Because the app can updat
 
 ## Planned until 1.0
 
-- Export episode lists
 - Search and download subtitles
 - Anime (AniDB), music recognition without tags
 
