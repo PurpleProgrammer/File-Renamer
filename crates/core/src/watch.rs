@@ -243,6 +243,7 @@ impl Watcher {
             id: None,
             picks: HashMap::new(),
             trust: false,
+            episodes: HashMap::new(),
         };
         let items = match engine::plan(&request, http) {
             Ok(plan) => plan.items,

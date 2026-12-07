@@ -753,6 +753,7 @@ mod tests {
             matched: String::new(),
             group: String::new(),
             follows: follows.map(Path::to_path_buf),
+            episode: None,
         };
         let setup = || {
             let dir = tempfile::tempdir().unwrap();
@@ -814,6 +815,7 @@ mod tests {
             matched: String::new(),
             group: "dune".into(),
             follows: None,
+            episode: None,
         };
         let report = apply(&[item], Action::Test, OnConflict::Overwrite, false);
         assert!(report.done.is_empty() && report.failed.is_empty());
@@ -839,6 +841,7 @@ mod tests {
             matched: String::new(),
             group: String::new(),
             follows: None,
+            episode: None,
         };
         let report = apply(&[item], Action::Test, OnConflict::Skip, false);
         assert_eq!(report.skipped.len(), 1);
@@ -860,6 +863,7 @@ mod tests {
             matched: String::new(),
             group: String::new(),
             follows: None,
+            episode: None,
         };
         let mut report = ApplyReport {
             action: Action::Move,
