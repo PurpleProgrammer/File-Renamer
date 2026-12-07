@@ -146,6 +146,9 @@
     autostart_get: () => false,
     autostart_set: () => null,
     episodes: () => structuredClone(darkEpisodes),
+    update_check: () => ({ current: '0.5.1', version: params.get('update') === 'none' ? null : '0.6.0', notes: '', manual: params.get('update') === 'manual' }),
+    update_install: () => new Promise(() => {}),
+    open_releases: () => null,
     watch_status: () => (settings.watches || []).map((w, i) => ({
       folder: w.folder,
       done: [],
