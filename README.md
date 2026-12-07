@@ -36,6 +36,7 @@ In all areas:
 - Templates can name what the video file holds: resolution, codecs, audio channels and audio languages, for example `Dune (2021) 1080p H265 DE+EN.mkv`
 - Watched folders (set up in the settings): what arrives there is renamed by itself and, if you like, moved, copied or linked into a target folder, as long as File Renamer is open. A file is touched only once it is completely written. Uncertain matches wait until you confirm them.
 - If you like, File Renamer keeps running as an icon beside the clock after the window is closed and starts with Windows, so that the watched folders are looked after without you (both in the settings)
+- Subtitles: the view “Subtitles” (in the terminal: `file-renamer subtitles`) looks for fitting subtitles at OpenSubtitles.com and saves them beside the video as `Film.en.srt`. You choose the languages and their order; existing files are never overwritten. Needs your own free API key from opensubtitles.com, entered in the settings.
 - Episode lists: the whole list of a series, or the episodes missing from your files, can be saved as CSV, JSON, Markdown or text (in the terminal: `file-renamer episodes`).
 - Unpack archives: the view “Unpack” (`file-renamer extract` in the terminal) unpacks ZIP, 7z and RAR, also RAR in several volumes and archives with a password. Existing files are never overwritten; if you like, the unpacked archive goes to the recycle bin. Watched folders can unpack what arrives and then rename it.
 - Placeholders explain themselves: rest the pointer on a placeholder under the name template and it says what it stands for
@@ -94,6 +95,12 @@ file-renamer watch "D:\Downloads\Series" --mode series --output "E:\Series" --ac
 ```
 
 `watch` runs until you stop it with Ctrl+C and looks every 30 seconds. Without a folder it watches the folders from the app's settings. Only one program watches at a time: either the app or the command line.
+
+```bash
+file-renamer subtitles "D:\Movies" --recursive --lang en,de
+```
+
+Fetches a subtitle for every video that has none yet, in the first of the languages that is on offer. `--list` only shows what is on offer. Set the key once with `file-renamer config set opensubtitles-key <KEY>`.
 
 ```bash
 file-renamer episodes "Dark" --season 1 --output dark.csv
@@ -168,7 +175,6 @@ The installers are then under `target/release/bundle`. Because the app can updat
 
 ## Planned until 1.0
 
-- Search and download subtitles
 - Anime (AniDB), music recognition without tags
 
 ## License

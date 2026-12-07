@@ -34,6 +34,34 @@ pub struct Settings {
     pub check_updates: bool,
     /// Folders whose new files are renamed without being asked for.
     pub watches: Vec<Watch>,
+    /// The key of the user's own API consumer at OpenSubtitles.com.
+    pub opensubtitles_key: String,
+    /// Login at OpenSubtitles.com, for the account's full daily allowance.
+    pub opensubtitles_user: String,
+    pub opensubtitles_password: String,
+    /// Subtitle languages in order of preference, e.g. `de,en`. Empty: the
+    /// language for titles.
+    pub subtitle_languages: String,
+}
+
+impl Settings {
+    /// The subtitle languages that are wanted, the most wanted first.
+    pub fn wanted_subtitles(&self) -> Vec<String> {
+        let list = crate::subtitles::languages(&self.subtitle_languages);
+        if list.is_empty() {
+            crate::subtitles::languages(self.language.split('-').next().unwrap_or(""))
+        } else {
+            list
+        }
+    }
+
+    pub fn subtitle_account(&self) -> crate::subtitles::Account {
+        crate::subtitles::Account {
+            key: self.opensubtitles_key.trim().to_string(),
+            user: self.opensubtitles_user.trim().to_string(),
+            password: self.opensubtitles_password.clone(),
+        }
+    }
 }
 
 impl Default for Settings {
@@ -51,6 +79,10 @@ impl Default for Settings {
             background: false,
             check_updates: false,
             watches: Vec::new(),
+            opensubtitles_key: String::new(),
+            opensubtitles_user: String::new(),
+            opensubtitles_password: String::new(),
+            subtitle_languages: String::new(),
         }
     }
 }

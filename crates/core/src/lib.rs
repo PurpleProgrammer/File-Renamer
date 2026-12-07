@@ -14,6 +14,7 @@ pub mod parse;
 pub mod provider;
 pub mod rules;
 pub mod settings;
+pub mod subtitles;
 pub mod template;
 pub mod video;
 pub mod watch;

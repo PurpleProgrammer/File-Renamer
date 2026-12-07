@@ -36,6 +36,7 @@ Dazu in allen Bereichen:
 - Vorlagen können nennen, was in der Videodatei steckt: Auflösung, Codecs, Tonkanäle und Tonsprachen, zum Beispiel `Dune (2021) 1080p H265 DE+EN.mkv`
 - Überwachte Ordner (in den Einstellungen einrichten): Was dort neu ankommt, wird von selbst umbenannt und auf Wunsch in einen Zielordner verschoben, kopiert oder verlinkt, solange File Renamer geöffnet ist. Eine Datei wird erst angefasst, wenn sie fertig geschrieben ist. Unsichere Treffer bleiben liegen, bis du sie bestätigst.
 - Auf Wunsch läuft File Renamer nach dem Schliessen des Fensters als Symbol neben der Uhr weiter und startet mit Windows, damit die überwachten Ordner ohne dein Zutun betreut werden (beides in den Einstellungen)
+- Untertitel: Die Ansicht «Untertitel» (im Terminal: `file-renamer subtitles`) sucht auf OpenSubtitles.com passende Untertitel und speichert sie neben dem Video als `Film.de.srt`. Sprachen und ihre Reihenfolge bestimmst du; vorhandene Dateien werden nie überschrieben. Nötig ist ein eigener, kostenloser API-Schlüssel von opensubtitles.com, einzutragen in den Einstellungen.
 - Episodenlisten: Die ganze Liste einer Serie oder die Folgen, die in deinen Dateien fehlen, lassen sich als CSV, JSON, Markdown oder Text speichern (im Terminal: `file-renamer episodes`).
 - Archive entpacken: Die Ansicht «Entpacken» (im Terminal `file-renamer extract`) entpackt ZIP, 7z und RAR, auch RAR in mehreren Teilen und Archive mit Passwort. Vorhandene Dateien werden nie überschrieben; auf Wunsch kommt das entpackte Archiv in den Papierkorb. Überwachte Ordner können Ankommendes entpacken und danach umbenennen.
 - Platzhalter erklären sich: Fährst du mit der Maus über einen Platzhalter unter der Namensvorlage, steht dort, wofür er steht
@@ -94,6 +95,12 @@ file-renamer watch "D:\Downloads\Serien" --mode series --output "E:\Serien" --ac
 ```
 
 `watch` läuft, bis du es mit Strg+C beendest, und sieht alle 30 Sekunden nach. Ohne Ordner überwacht es die Ordner aus den Einstellungen der App. Es überwacht immer nur ein Programm: entweder die App oder die Kommandozeile.
+
+```bash
+file-renamer subtitles "D:\Movies" --recursive --lang de,en
+```
+
+Holt für jedes Video, das noch keinen hat, einen Untertitel in der ersten der Sprachen, die angeboten wird. `--list` zeigt nur das Angebot. Den Schlüssel einmal setzen mit `file-renamer config set opensubtitles-key <KEY>`.
 
 ```bash
 file-renamer episodes "Dark" --season 1 --output dark.csv
@@ -168,7 +175,6 @@ Die Installer liegen danach unter `target/release/bundle`. Weil sich die App sel
 
 ## Geplant bis 1.0
 
-- Untertitel suchen und herunterladen
 - Anime (AniDB), Musik-Erkennung ohne Tags
 
 ## Lizenz

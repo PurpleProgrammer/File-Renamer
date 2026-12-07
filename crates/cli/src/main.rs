@@ -9,6 +9,7 @@ use file_renamer_core::history::{self, Action, OnConflict};
 use file_renamer_core::provider::{Lookup, Source, UreqHttp};
 use file_renamer_core::rules::{CaseMode, Position, Rule};
 use file_renamer_core::settings;
+use file_renamer_core::subtitles::{self, Session, UreqNet};
 use file_renamer_core::watch::{self, Watch, Watcher};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -38,6 +39,8 @@ enum Command {
     Extract(ExtractArgs),
     /// Show the episode list of a series, or save it as CSV, JSON, Markdown or text.
     Episodes(EpisodesArgs),
+    /// Fetch missing subtitles from OpenSubtitles.com and put them beside the videos.
+    Subtitles(SubtitlesArgs),
     /// List past renames.
     History,
     /// Take back a rename; without an id, the most recent one.
@@ -45,6 +48,22 @@ enum Command {
     /// Show or change settings.
     #[command(subcommand)]
     Config(ConfigCommand),
+}
+
+#[derive(clap::Args)]
+struct SubtitlesArgs {
+    /// Videos, or folders that hold videos.
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    /// Languages in order of preference, e.g. de,en. Default: the configured ones.
+    #[arg(short, long)]
+    lang: Option<String>,
+    /// Look for videos in subfolders too.
+    #[arg(short, long)]
+    recursive: bool,
+    /// Only show what is on offer; fetch nothing.
+    #[arg(long)]
+    list: bool,
 }
 
 #[derive(clap::Args)]
@@ -260,7 +279,8 @@ enum CheckCommand {
 enum ConfigCommand {
     /// Show settings and where they are stored.
     Show,
-    /// Set a value: tmdb-key, language, series-source.
+    /// Set a value: tmdb-key, language, series-source, opensubtitles-key,
+    /// opensubtitles-user, opensubtitles-password, subtitle-languages.
     Set { key: String, value: String },
 }
 
@@ -281,6 +301,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::Check(cmd) => check(cmd),
         Command::Extract(args) => extract(args),
         Command::Episodes(args) => episode_list(args),
+        Command::Subtitles(args) => fetch_subtitles(args),
         Command::History => {
             let entries = history::load();
             if entries.is_empty() {
@@ -777,6 +798,116 @@ fn shown(item: &Item, target: &Path) -> String {
         .to_string()
 }
 
+fn explain_subtitles(reason: &str) -> String {
+    let code = reason.split(':').next().unwrap_or(reason);
+    match code {
+        "subtitle_key_missing" => {
+            "OpenSubtitles key missing. Set it with: file-renamer config set opensubtitles-key <KEY>"
+                .into()
+        }
+        "subtitle_key_rejected" => {
+            "OpenSubtitles rejected the request; check the key, or set opensubtitles-user and opensubtitles-password".into()
+        }
+        "subtitle_login_rejected" => "OpenSubtitles rejected the user name or password".into(),
+        "subtitle_quota" => "today's downloads at OpenSubtitles are used up".into(),
+        "rate_limited" => "OpenSubtitles asks to slow down; try again in a minute".into(),
+        "offline" => "OpenSubtitles could not be reached".into(),
+        "target_exists" => "a subtitle of this name already exists".into(),
+        _ => reason.to_string(),
+    }
+}
+
+fn fetch_subtitles(args: SubtitlesArgs) -> Result<ExitCode, String> {
+    let saved = settings::load();
+    let wanted = match &args.lang {
+        Some(text) => subtitles::languages(text),
+        None => saved.wanted_subtitles(),
+    };
+    if wanted.is_empty() {
+        return Err("No language given. Use --lang de,en".into());
+    }
+    let videos = subtitles::videos(&absolute(&args.paths), args.recursive);
+    if videos.is_empty() {
+        return Err("No videos found.".into());
+    }
+    let account = saved.subtitle_account();
+    let net = UreqNet::default();
+    let mut session = Session::default();
+    session
+        .open(&net, &account)
+        .map_err(|e| explain_subtitles(&e))?;
+    let mut failed = false;
+    let mut remaining = None;
+    for (index, video) in videos.iter().enumerate() {
+        if !args.list && wanted.iter().any(|l| subtitles::has_subtitle(video, l)) {
+            println!("{}: has a subtitle already", name(video));
+            continue;
+        }
+        if index > 0 {
+            // The service allows only a few requests per second.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        let found = match subtitles::search(&net, &account, &session, video, &wanted) {
+            Ok(found) => found,
+            Err(reason) => {
+                failed = true;
+                eprintln!("{}: {}", name(video), explain_subtitles(&reason));
+                // Without access or allowance the other files fare no better.
+                if reason.starts_with("subtitle_") || reason == "rate_limited" {
+                    break;
+                }
+                continue;
+            }
+        };
+        if args.list {
+            println!("{}: {} on offer", name(video), found.len());
+            for f in found.iter().take(8) {
+                let marks = [
+                    (f.exact, "made for this file"),
+                    (f.trusted, "trusted"),
+                    (f.hearing_impaired, "for the hearing impaired"),
+                    (f.machine, "machine translation"),
+                ];
+                let marks: Vec<&str> = marks.iter().filter(|m| m.0).map(|m| m.1).collect();
+                println!(
+                    "    {}  {}  ({} downloads{}{})",
+                    f.language,
+                    f.release,
+                    f.downloads,
+                    if marks.is_empty() { "" } else { ", " },
+                    marks.join(", ")
+                );
+            }
+            continue;
+        }
+        let Some(best) = found.first() else {
+            println!("{}: nothing found", name(video));
+            continue;
+        };
+        match subtitles::download(&net, &account, &session, video, best) {
+            Ok(done) => {
+                println!("{}\n    -> {}", name(video), name(&done.path));
+                remaining = done.remaining.or(remaining);
+            }
+            Err(reason) => {
+                failed = true;
+                eprintln!("{}: {}", name(video), explain_subtitles(&reason));
+                if reason == "subtitle_quota" || reason == "subtitle_key_rejected" {
+                    break;
+                }
+            }
+        }
+    }
+    if let Some(left) = remaining {
+        println!("Downloads left today: {left}");
+    }
+    Ok(if failed {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
 fn episode_list(args: EpisodesArgs) -> Result<ExitCode, String> {
     let saved = settings::load();
     let source = match args.source {
@@ -972,12 +1103,26 @@ fn config(cmd: ConfigCommand) -> Result<ExitCode, String> {
                 }
             );
             println!("language:      {}", s.language);
+            let state = |text: &str| if text.is_empty() { "not set" } else { "set" };
+            println!("opensubtitles-key:      {}", state(&s.opensubtitles_key));
+            println!("opensubtitles-user:     {}", state(&s.opensubtitles_user));
+            println!(
+                "opensubtitles-password: {}",
+                state(&s.opensubtitles_password)
+            );
+            println!("subtitle-languages:     {}", s.wanted_subtitles().join(","));
             println!("series-source: {:?}", s.series_source);
         }
         ConfigCommand::Set { key, value } => {
             match key.as_str() {
                 "tmdb-key" => s.tmdb_key = value.trim().to_string(),
                 "language" => s.language = value.trim().to_string(),
+                "opensubtitles-key" => s.opensubtitles_key = value.trim().to_string(),
+                "opensubtitles-user" => s.opensubtitles_user = value.trim().to_string(),
+                "opensubtitles-password" => s.opensubtitles_password = value,
+                "subtitle-languages" => {
+                    s.subtitle_languages = subtitles::languages(&value).join(",")
+                }
                 "series-source" => {
                     s.series_source = match value.to_lowercase().as_str() {
                         "tmdb" => Source::Tmdb,
@@ -985,7 +1130,7 @@ fn config(cmd: ConfigCommand) -> Result<ExitCode, String> {
                         _ => return Err("series-source is tmdb or tvmaze.".into()),
                     }
                 }
-                _ => return Err("Known keys: tmdb-key, language, series-source.".into()),
+                _ => return Err("Known keys: tmdb-key, language, series-source, opensubtitles-key, opensubtitles-user, opensubtitles-password, subtitle-languages.".into()),
             }
             settings::save(&s).map_err(|e| e.to_string())?;
             println!("Saved.");
