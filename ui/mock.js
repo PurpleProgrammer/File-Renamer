@@ -138,7 +138,7 @@
   const commands = {
     settings_get: () => structuredClone(settings),
     settings_set: (a) => Object.assign(settings, a.settings),
-    app_info: () => ({ version: '0.6.1', home: 'C:\\Users\\Du\\AppData\\Roaming\\File Renamer' }),
+    app_info: () => ({ version: '0.7.0', home: 'C:\\Users\\Du\\AppData\\Roaming\\File Renamer' }),
     startup_paths: () => [],
     context_menu_get: () => false,
     context_menu_set: () => null,
@@ -168,7 +168,7 @@
           resolve([{ archive: a.path, folder, files, skipped: many ? [{ path: 'cover.jpg', reason: 'target_exists' }] : [] }, a.remove && !many]);
         }, 150),
       ),
-    update_check: () => ({ current: '0.6.1', version: params.get('update') === 'none' ? null : '0.7.0', notes: '', manual: params.get('update') === 'manual' }),
+    update_check: () => ({ current: '0.7.0', version: params.get('update') === 'none' ? null : '0.8.0', notes: '', manual: params.get('update') === 'manual' }),
     update_install: () => new Promise(() => {}),
     open_releases: () => null,
     watch_status: () => (settings.watches || []).map((w, i) => ({
