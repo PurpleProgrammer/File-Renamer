@@ -7,7 +7,7 @@ mod shell;
 use file_renamer_core::checksum::{self, Algo, Check, Sum};
 use file_renamer_core::engine::{self, Item, Mode, Plan, Request};
 use file_renamer_core::history::{self, Action, ApplyReport, Entry, OnConflict, UndoReport};
-use file_renamer_core::provider::{CachedHttp, UreqHttp};
+use file_renamer_core::provider::{CachedHttp, Episode, Source, UreqHttp};
 use file_renamer_core::settings::{self, Settings};
 use file_renamer_core::watch::{self, Pass, Watcher};
 use serde::Serialize;
@@ -41,6 +41,22 @@ async fn preview(mut request: Request, http: State<'_, Http>) -> Result<Plan, St
             request.api_key = (!key.is_empty()).then_some(key);
         }
         engine::plan(&request, http.as_ref()).map_err(|e| e.to_string())
+    })
+    .await?
+}
+
+/// Every episode of a series, for assigning one to a file by hand.
+#[tauri::command]
+async fn episodes(
+    source: Source,
+    language: String,
+    id: u64,
+    http: State<'_, Http>,
+) -> Result<Vec<Episode>, String> {
+    let http = http.inner().clone();
+    blocking(move || {
+        let key = Some(settings::load().tmdb_key).filter(|key| !key.is_empty());
+        engine::episode_list(source, &language, key, id, http.as_ref()).map_err(|e| e.to_string())
     })
     .await?
 }
@@ -317,6 +333,7 @@ fn main() {
             context_menu_get,
             context_menu_set,
             watch_status,
+            episodes,
             tray_labels,
             autostart_get,
             autostart_set

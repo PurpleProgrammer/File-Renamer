@@ -76,6 +76,26 @@ pub struct Request {
     /// Rename uncertain matches without having them confirmed.
     #[serde(default)]
     pub trust: bool,
+    /// Episodes assigned by hand, by file. A subtitle takes the one of its video.
+    #[serde(default)]
+    pub episodes: HashMap<PathBuf, EpisodePick>,
+}
+
+/// The episode the user assigned to a file, whatever its name says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EpisodePick {
+    pub season: u32,
+    pub number: u32,
+}
+
+/// The episodes a file was matched to: `number` to `last` of one season.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EpisodeRef {
+    /// The series at the source.
+    pub series: u64,
+    pub season: u32,
+    pub number: u32,
+    pub last: u32,
 }
 
 /// What the user decided for a group of files.
@@ -121,6 +141,9 @@ pub struct Item {
     /// only together with that video.
     #[serde(default)]
     pub follows: Option<PathBuf>,
+    /// For a file of a series: the episodes it was matched to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub episode: Option<EpisodeRef>,
 }
 
 /// A film or series that a group of files may be.
@@ -148,6 +171,10 @@ pub struct Group {
     pub chosen: Option<u64>,
     /// Another choice fits about as well as the chosen one.
     pub unsure: bool,
+    /// Series only: episodes that were broadcast but are not among the files,
+    /// in the seasons the files belong to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<Episode>,
 }
 
 /// The preview with the matches it rests on.
@@ -256,6 +283,7 @@ struct Work {
     group: String,
     /// The match chosen by hand.
     pin: Option<u64>,
+    episode: Option<EpisodeRef>,
 }
 
 pub fn preview(req: &Request, http: &dyn Http) -> Result<Vec<Item>, Error> {
@@ -321,6 +349,7 @@ pub fn plan(req: &Request, http: &dyn Http) -> Result<Plan, Error> {
             matched: work.matched.clone(),
             group: work.group.clone(),
             follows: None,
+            episode: work.episode,
         };
         if let Some(problem) = &work.problem {
             item.detail = problem.clone();
@@ -426,6 +455,15 @@ fn base_work(path: &Path, index: usize, req: &Request) -> Work {
     if parsed.title.is_empty() {
         parsed.title = tidy_title(&stem);
     }
+    if req.mode == Mode::Series {
+        if let Some(pick) = episode_pick(req, path, &stem) {
+            parsed.season = Some(pick.season);
+            parsed.episode = Some(pick.number);
+            parsed.episode_end = None;
+            parsed.number = None;
+            parsed.airdate = None;
+        }
+    }
     if let Some(q) = req
         .query
         .as_deref()
@@ -465,7 +503,75 @@ fn base_work(path: &Path, index: usize, req: &Request) -> Work {
         problem: None,
         group,
         pin,
+        episode: None,
     }
+}
+
+/// The episode assigned by hand to this file or, for a subtitle, to the video
+/// beside it. `stem` is the name without extension and subtitle language.
+fn episode_pick(req: &Request, path: &Path, stem: &str) -> Option<EpisodePick> {
+    if let Some(pick) = req.episodes.get(path) {
+        return Some(*pick);
+    }
+    if !SUBTITLE_EXT.contains(&media::extension(path).as_str()) {
+        return None;
+    }
+    req.episodes
+        .iter()
+        .find(|(video, _)| {
+            video.parent() == path.parent()
+                && !SUBTITLE_EXT.contains(&media::extension(video).as_str())
+                && video
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| s.eq_ignore_ascii_case(stem))
+        })
+        .map(|(_, pick)| *pick)
+}
+
+/// Every episode of a series in order, for choosing one by hand.
+pub fn episode_list(
+    source: Source,
+    language: &str,
+    api_key: Option<String>,
+    series: u64,
+    http: &dyn Http,
+) -> Result<Vec<Episode>, Error> {
+    let lookup = Lookup {
+        http,
+        source,
+        api_key,
+        language: language.to_string(),
+    };
+    let mut episodes = lookup.all_episodes(series)?;
+    episodes.sort_by_key(|e| (e.season, e.number));
+    Ok(episodes)
+}
+
+/// Whether an episode was broadcast by `today` (`YYYY-MM-DD`). One without a date was not.
+fn aired(episode: &Episode, today: &str) -> bool {
+    episode
+        .airdate
+        .as_deref()
+        .is_some_and(|date| !date.is_empty() && date <= today)
+}
+
+/// The episodes that the files of a series leave out: those of the seasons
+/// the files belong to that were broadcast. Specials are not counted.
+fn missing_episodes(episodes: &[Episode], have: &[EpisodeRef], today: &str) -> Vec<Episode> {
+    let held = |season: u32, number: u32| {
+        have.iter()
+            .any(|e| e.season == season && (e.number..=e.last).contains(&number))
+    };
+    let mut missing: Vec<Episode> = episodes
+        .iter()
+        .filter(|e| e.season > 0 && have.iter().any(|h| h.season == e.season))
+        .filter(|e| !held(e.season, e.number) && aired(e, today))
+        .cloned()
+        .collect();
+    missing.sort_by_key(|e| (e.season, e.number));
+    missing.dedup_by_key(|e| (e.season, e.number));
+    missing
 }
 
 /// Takes what the file name lacks from the folders above it: the title for
@@ -653,6 +759,7 @@ fn lookup_movies(req: &Request, http: &dyn Http, works: &mut [Work]) -> Vec<Grou
                     .collect(),
                 chosen: found.chosen.ok().flatten().map(|m| m.id),
                 unsure: found.unsure,
+                missing: Vec::new(),
             })
         })
         .collect()
@@ -924,15 +1031,33 @@ fn lookup_series(req: &Request, http: &dyn Http, works: &mut [Work]) -> Vec<Grou
             v.insert("airdate".into(), Value::text(air));
         }
         work.matched = format!("{} {code}", series.name);
+        work.episode = Some(EpisodeRef {
+            series: series.id,
+            season,
+            number,
+            last,
+        });
     }
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     order
         .into_iter()
         .filter_map(|key| {
             let found = cache.remove(&key)?;
-            let first = found
-                .candidates
-                .ok()
-                .and_then(|list| list.first().map(|c| c.series.id));
+            let candidates = found.candidates.ok().unwrap_or_default();
+            let first = candidates.first().map(|c| c.series.id);
+            let chosen = found.chosen.or(first);
+            let have: Vec<EpisodeRef> = works
+                .iter()
+                .filter(|w| w.group == key)
+                .filter_map(|w| w.episode)
+                .filter(|e| Some(e.series) == chosen)
+                .collect();
+            let missing = candidates
+                .iter()
+                .find(|c| Some(c.series.id) == chosen)
+                .and_then(|c| c.episodes.as_ref()?.as_ref().ok())
+                .map(|episodes| missing_episodes(episodes, &have, &today))
+                .unwrap_or_default();
             Some(Group {
                 key,
                 title: found.title,
@@ -953,8 +1078,9 @@ fn lookup_series(req: &Request, http: &dyn Http, works: &mut [Work]) -> Vec<Grou
                         note: s.note.clone(),
                     })
                     .collect(),
-                chosen: found.chosen.or(first),
+                chosen,
                 unsure: found.unsure,
+                missing,
             })
         })
         .collect()
@@ -1079,6 +1205,7 @@ mod tests {
             id: None,
             picks: HashMap::new(),
             trust: false,
+            episodes: HashMap::new(),
         }
     }
 
@@ -1109,6 +1236,121 @@ mod tests {
         assert_eq!(items[0].status, Status::Ok);
         // Both files share one search.
         assert_eq!(http.calls.lock().unwrap().len(), 1);
+    }
+
+    fn dark() -> FakeHttp {
+        FakeHttp::new(vec![
+            (
+                "/search/shows",
+                json!([{"show": {"id": 7, "name": "Dark", "premiered": "2017-12-01"}}]),
+            ),
+            (
+                "/shows/7/episodes",
+                json!([
+                    {"season": 1, "number": 1, "name": "Geheimnisse", "airdate": "2017-12-01"},
+                    {"season": 1, "number": 2, "name": "Lügen", "airdate": "2017-12-01"},
+                    {"season": 1, "number": 3, "name": "Gestern und Heute", "airdate": "2017-12-01"},
+                    {"season": 1, "number": 4, "name": "Noch nicht gesendet", "airdate": "2999-01-01"},
+                    {"season": 1, "number": 5, "name": "Ohne Datum", "airdate": ""},
+                    {"season": 2, "number": 1, "name": "Anfänge und Enden", "airdate": "2019-06-21"},
+                    {"season": 0, "number": 1, "name": "Making of", "airdate": "2018-01-01"}
+                ]),
+            ),
+        ])
+    }
+
+    #[test]
+    fn an_episode_assigned_by_hand_beats_the_file_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let wrong = touch(dir.path(), "Dark.S01E09.mkv");
+        let unnumbered = touch(dir.path(), "Dark.mkv");
+        let subtitle = touch(dir.path(), "Dark.de.srt");
+        let mut req = request(
+            Mode::Series,
+            vec![wrong.clone(), unnumbered.clone(), subtitle],
+        );
+        req.source = Source::Tvmaze;
+        let plan = plan(&req, &dark()).unwrap();
+        assert_eq!(plan.items[0].detail, "no_episode");
+        assert_eq!(plan.items[1].detail, "no_episode_number");
+        assert_eq!(plan.items[0].episode, None);
+
+        req.episodes.insert(
+            wrong,
+            EpisodePick {
+                season: 1,
+                number: 2,
+            },
+        );
+        req.episodes.insert(
+            unnumbered,
+            EpisodePick {
+                season: 2,
+                number: 1,
+            },
+        );
+        let plan = super::plan(&req, &dark()).unwrap();
+        let name = |i: usize| {
+            let target = plan.items[i].target.as_ref().unwrap();
+            target.file_name().unwrap().to_string_lossy().into_owned()
+        };
+        assert_eq!(name(0), "Dark - S01E02 - Lügen.mkv");
+        assert_eq!(name(1), "Dark - S02E01 - Anfänge und Enden.mkv");
+        // The subtitle has no pick of its own; it takes the one of its video.
+        assert_eq!(name(2), "Dark - S02E01 - Anfänge und Enden.de.srt");
+        assert_eq!(
+            plan.items[0].episode,
+            Some(EpisodeRef {
+                series: 7,
+                season: 1,
+                number: 2,
+                last: 2
+            })
+        );
+    }
+
+    #[test]
+    fn a_group_names_the_broadcast_episodes_that_are_not_among_the_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = vec![
+            touch(dir.path(), "Dark.S01E01.mkv"),
+            touch(dir.path(), "Dark.S01E03.mkv"),
+            touch(dir.path(), "Dark.S01E03.de.srt"),
+        ];
+        let mut req = request(Mode::Series, files);
+        req.source = Source::Tvmaze;
+        let plan = plan(&req, &dark()).unwrap();
+        // Not the one still to come, the one without a date, the special or the other season.
+        let missing: Vec<(u32, u32)> = plan.groups[0]
+            .missing
+            .iter()
+            .map(|e| (e.season, e.number))
+            .collect();
+        assert_eq!(missing, vec![(1, 2)]);
+
+        let all = episode_list(Source::Tvmaze, "de", None, 7, &dark()).unwrap();
+        assert_eq!(all.len(), 7);
+        assert_eq!((all[0].season, all[0].number), (0, 1));
+    }
+
+    #[test]
+    fn a_file_with_two_episodes_covers_both() {
+        let have = [EpisodeRef {
+            series: 7,
+            season: 1,
+            number: 1,
+            last: 2,
+        }];
+        let episode = |number: u32| Episode {
+            season: 1,
+            number,
+            title: String::new(),
+            airdate: Some("2020-01-01".into()),
+        };
+        let missing = missing_episodes(&[episode(1), episode(2), episode(3)], &have, "2024-01-01");
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].number, 3);
+        assert!(missing_episodes(&[episode(3)], &have, "2019-12-31").is_empty());
     }
 
     #[test]

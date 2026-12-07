@@ -483,6 +483,7 @@ fn rename(args: RenameArgs) -> Result<ExitCode, String> {
         id: args.id,
         picks: Default::default(),
         trust: args.accept_unsure,
+        episodes: Default::default(),
     };
     let plan = engine::plan(&request, &UreqHttp::default()).map_err(|e| e.to_string())?;
     let items = plan.items;
@@ -496,6 +497,7 @@ fn rename(args: RenameArgs) -> Result<ExitCode, String> {
     }
     print_preview(&items);
     print_unsure(&plan.groups, &items);
+    print_missing(&plan.groups);
 
     let action = args.action.map_or(saved.action, action_of);
     let on_conflict = match args.conflict {
@@ -629,6 +631,32 @@ fn print_preview(items: &[Item]) {
 }
 
 /// Lists what else an uncertain match could be, with the ids to choose by.
+/// Names the broadcast episodes that the files of a season leave out.
+fn print_missing(groups: &[Group]) {
+    const SHOWN: usize = 30;
+    for group in groups.iter().filter(|g| !g.missing.is_empty()) {
+        let name = group
+            .choices
+            .iter()
+            .find(|c| Some(c.id) == group.chosen)
+            .map_or(group.title.as_str(), |c| c.title.as_str());
+        let mut codes: Vec<String> = group
+            .missing
+            .iter()
+            .take(SHOWN)
+            .map(|e| format!("S{:02}E{:02}", e.season, e.number))
+            .collect();
+        if group.missing.len() > SHOWN {
+            codes.push(format!("and {} more", group.missing.len() - SHOWN));
+        }
+        println!(
+            "
+Not among the files of \"{name}\", although broadcast: {}",
+            codes.join(", ")
+        );
+    }
+}
+
 fn print_unsure(groups: &[Group], items: &[Item]) {
     for group in groups.iter().filter(|g| g.unsure) {
         let files = items
