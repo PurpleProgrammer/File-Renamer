@@ -61,7 +61,7 @@ jobs:
           New-Item -ItemType Directory -Force $folder | Out-Null
           Copy-Item target/release/file-renamer-app.exe "$folder/File Renamer.exe"
           Copy-Item target/release/file-renamer.exe $folder
-          Copy-Item README.md, README.de.md $folder
+          Copy-Item README.md, README.de.md, LICENSE $folder
           Set-Content "$folder/portable.txt" "With this file next to the program, File Renamer keeps its settings and history in the folder 'data' beside it. Delete the file to use the settings folder of your user account instead."
           $zip = "File.Renamer_${version}_x64-portable.zip"
           Compress-Archive -Path $folder -DestinationPath $zip
