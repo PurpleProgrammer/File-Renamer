@@ -217,7 +217,7 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
 #output { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 
 /* Pages: checksums, history, settings */
-.page { padding-bottom: 20px; }
+.page { padding-bottom: 20px; overflow-y: auto; }
 .page-head { padding: 22px 24px 14px; display: flex; flex-direction: column; gap: 4px; }
 .page-head p { color: var(--slate); max-width: 70ch; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 24px 12px; align-items: center; }
