@@ -40,6 +40,8 @@ const state = {
   episodePicker: null,
   // Episode lists that were loaded, by source, language and series: an array, or a string when loading failed.
   episodeLists: {},
+  // Videos that want subtitles: rows of { path, state, offers, pick, saved, error }; state is searching, found, none, saving, done or failed.
+  subtitles: { rows: [], busy: false, remaining: null },
   // Archives to unpack: rows of { path, state, outcome, removed, error }; state is waiting, working, done or failed.
   archives: { rows: [], output: null, busy: false },
   // The search for a newer version: what is running, what was found.
@@ -128,6 +130,7 @@ function dropZone() {
   if (isRename()) return $('drop-rename');
   if (state.view === 'checksums') return $('drop-sums');
   if (state.view === 'archives') return $('drop-archives');
+  if (state.view === 'subtitles') return $('drop-subtitles');
   return null;
 }
 
@@ -186,6 +189,14 @@ function bind() {
     refresh();
   });
 
+  $('subs-files').addEventListener('click', () => pick('files'));
+  $('subs-folder').addEventListener('click', () => pick('folder'));
+  $('subs-clear').addEventListener('click', () => {
+    if (state.subtitles.busy) return;
+    state.subtitles.rows = [];
+    renderSubtitles();
+  });
+  $('subs-go').addEventListener('click', downloadSubtitles);
   $('arc-files').addEventListener('click', () => pick('files'));
   $('arc-folder').addEventListener('click', () => pick('folder'));
   $('arc-output').addEventListener('click', async (event) => {
@@ -264,6 +275,10 @@ function bind() {
     event.preventDefault();
     Object.assign(state.settings, {
       tmdb_key: $('set-key').value.trim(),
+      opensubtitles_key: $('set-os-key').value.trim(),
+      opensubtitles_user: $('set-os-user').value.trim(),
+      opensubtitles_password: $('set-os-password').value,
+      subtitle_languages: $('set-os-langs').value.trim(),
       language: $('set-lang').value,
       series_source: $('set-series').value,
       ui_language: $('set-ui').value,
@@ -293,7 +308,7 @@ function show(view) {
     else b.removeAttribute('aria-current');
   });
   $('view-rename').hidden = !isRename();
-  for (const page of ['archives', 'checksums', 'history', 'settings']) $(`view-${page}`).hidden = view !== page;
+  for (const page of ['subtitles', 'archives', 'checksums', 'history', 'settings']) $(`view-${page}`).hidden = view !== page;
 
   if (isRename()) {
     if (state.settings.last_view !== view) {
@@ -318,6 +333,10 @@ function show(view) {
     renderHistory();
   } else if (view === 'settings') {
     $('set-key').value = state.settings.tmdb_key || '';
+    $('set-os-key').value = state.settings.opensubtitles_key || '';
+    $('set-os-user').value = state.settings.opensubtitles_user || '';
+    $('set-os-password').value = state.settings.opensubtitles_password || '';
+    $('set-os-langs').value = state.settings.subtitle_languages || '';
     $('set-lang').value = state.settings.language || 'de';
     $('set-series').value = state.settings.series_source || 'tvmaze';
     $('set-ui').value = state.settings.ui_language || '';
@@ -336,6 +355,8 @@ function show(view) {
     });
   } else if (view === 'archives') {
     renderArchives();
+  } else if (view === 'subtitles') {
+    renderSubtitles();
   } else if (view === 'checksums') {
     renderSums();
   }
@@ -431,6 +452,16 @@ async function addPaths(paths) {
       computeSums();
       return;
     }
+    if (state.view === 'subtitles') {
+      const found = await invoke('subtitles_find', { paths });
+      const known = new Set(state.subtitles.rows.map((row) => row.path));
+      const fresh = found.filter((path) => !known.has(path)).map((path) => ({ path, state: 'searching' }));
+      state.subtitles.rows.push(...fresh);
+      if (!found.length) toast(t('subs.no_videos'), null, true);
+      renderSubtitles();
+      searchSubtitles(fresh);
+      return;
+    }
     if (state.view === 'archives') {
       const found = await invoke('archives_find', { paths });
       const known = new Set(state.archives.rows.map((row) => row.path));
@@ -450,6 +481,119 @@ async function addPaths(paths) {
 }
 
 const unique = (list) => [...new Set(list)];
+
+// ---------- Subtitles ----------
+
+function subtitleReason(error) {
+  const code = String(error).split(':')[0];
+  return hasText(`subs.why.${code}`) ? t(`subs.why.${code}`) : String(error);
+}
+
+// Asks for the offers of the given rows one after the other; the service allows only a few requests per second.
+async function searchSubtitles(rows) {
+  for (const row of rows) {
+    if (!state.subtitles.rows.includes(row)) continue;
+    try {
+      row.offers = await invoke('subtitle_search', { path: row.path });
+      row.pick = 0;
+      row.state = row.offers.length ? 'found' : 'none';
+    } catch (error) {
+      Object.assign(row, { state: 'failed', error: String(error) });
+      // Without access the other files fare no better.
+      if (/^subtitle_|^rate_limited/.test(row.error)) {
+        for (const other of rows) if (other.state === 'searching') Object.assign(other, { state: 'failed', error: row.error });
+        renderSubtitles();
+        return;
+      }
+    }
+    renderSubtitles();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+}
+
+async function downloadSubtitles() {
+  const box = state.subtitles;
+  if (box.busy) return;
+  box.busy = true;
+  let saved = 0;
+  let stopped = null;
+  for (const row of box.rows) {
+    if (row.state !== 'found') continue;
+    row.state = 'saving';
+    renderSubtitles();
+    try {
+      const done = await invoke('subtitle_download', { path: row.path, found: row.offers[row.pick] });
+      Object.assign(row, { state: 'done', saved: done.path });
+      if (done.remaining !== null && done.remaining !== undefined) box.remaining = done.remaining;
+      saved += 1;
+    } catch (error) {
+      Object.assign(row, { state: 'found', error: String(error) });
+      if (/^subtitle_/.test(row.error)) {
+        stopped = row.error;
+        break;
+      }
+    }
+  }
+  box.busy = false;
+  renderSubtitles();
+  if (stopped) toast(subtitleReason(stopped), null, true);
+  else toast(t(saved === 1 ? 'subs.toast_1' : 'subs.toast', { n: saved }) + (box.remaining === null ? '' : ` · ${t('subs.remaining', { n: box.remaining })}`));
+}
+
+function offerLabel(offer) {
+  const marks = [offer.exact && t('subs.exact'), offer.hearing_impaired && t('subs.hi'), offer.machine && t('subs.machine')].filter(Boolean);
+  return `${offer.language.toUpperCase()} · ${offer.release || t('subs.unnamed')}${marks.length ? ` · ${marks.join(', ')}` : ''}`;
+}
+
+function renderSubtitles() {
+  const { rows, busy } = state.subtitles;
+  $('subs-empty').hidden = rows.length > 0;
+  $('subs-table').hidden = rows.length === 0;
+  const hasKey = !!(state.settings.opensubtitles_key || '').trim();
+  const wanted = (state.settings.subtitle_languages || state.settings.language || 'de').toUpperCase();
+  $('subs-langs').textContent = hasKey ? t('subs.langs', { langs: wanted }) : t('subs.why.subtitle_key_missing');
+  const ready = rows.filter((row) => row.state === 'found').length;
+  $('subs-go').disabled = busy || ready === 0;
+  $('subs-go').textContent = ready === 1 ? t('subs.go_1') : ready === 0 ? t('subs.go_0') : t('subs.go', { n: ready });
+  $('subs-clear').disabled = busy;
+
+  const body = $('subs-rows');
+  body.replaceChildren();
+  for (const row of rows) {
+    const tr = el('tr', row.state === 'failed' ? 'row-no_match' : '');
+    const name = el('td');
+    name.append(el('div', 'name', baseName(row.path)), el('div', 'sub', dirName(row.path)));
+    tr.append(name);
+    const cell = el('td');
+    if (row.state === 'searching') cell.append(el('span', 'sub', t('subs.searching')));
+    else if (row.state === 'saving') cell.append(el('span', 'sub', t('subs.saving')));
+    else if (row.state === 'none') cell.append(el('span', 'sub', t('subs.none')));
+    else if (row.state === 'failed') cell.append(el('div', 'reason', subtitleReason(row.error)));
+    else if (row.state === 'done') cell.append(el('div', 'name', baseName(row.saved)), el('div', 'sub', t('subs.saved')));
+    else {
+      const select = el('select', 'subs-pick');
+      select.setAttribute('aria-label', t('subs.offer'));
+      row.offers.forEach((offer, index) => {
+        const option = el('option', '', offerLabel(offer));
+        option.value = String(index);
+        option.selected = index === row.pick;
+        select.append(option);
+      });
+      select.disabled = busy;
+      select.addEventListener('change', () => {
+        row.pick = Number(select.value);
+        row.error = null;
+        renderSubtitles();
+      });
+      cell.append(select);
+      const offer = row.offers[row.pick];
+      cell.append(el('div', 'sub', t('subs.count', { n: row.offers.length, d: offer.downloads })));
+      if (row.error) cell.append(el('div', 'reason', subtitleReason(row.error)));
+    }
+    tr.append(cell);
+    body.append(tr);
+  }
+}
 
 // ---------- Archives ----------
 

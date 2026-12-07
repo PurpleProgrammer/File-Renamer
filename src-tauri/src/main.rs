@@ -10,6 +10,7 @@ use file_renamer_core::engine::{self, Item, Mode, Plan, Request};
 use file_renamer_core::history::{self, Action, ApplyReport, Entry, OnConflict, UndoReport};
 use file_renamer_core::provider::{CachedHttp, Episode, Source, UreqHttp};
 use file_renamer_core::settings::{self, Settings};
+use file_renamer_core::subtitles;
 use file_renamer_core::watch::{self, Pass, Watcher};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -103,6 +104,63 @@ fn history_list() -> Vec<Entry> {
 #[tauri::command]
 async fn history_undo(id: Option<String>) -> Result<UndoReport, String> {
     blocking(move || history::undo(id.as_deref()).map_err(|e| e.to_string())).await?
+}
+
+/// The login at OpenSubtitles, kept while the access data stay the same.
+#[derive(Default)]
+struct SubtitleSession(Mutex<(String, subtitles::Session)>);
+
+/// The account from the settings and a session that is logged in where it can be.
+fn subtitle_access(
+    net: &dyn subtitles::Net,
+    kept: &SubtitleSession,
+) -> Result<(subtitles::Account, subtitles::Session), String> {
+    let account = settings::load().subtitle_account();
+    let mark = format!("{}\n{}\n{}", account.key, account.user, account.password);
+    let mut kept = kept.0.lock().map_err(|e| e.to_string())?;
+    if kept.0 != mark {
+        *kept = (mark, subtitles::Session::default());
+    }
+    kept.1.open(net, &account)?;
+    Ok((account, kept.1.clone()))
+}
+
+/// The videos among the given files and folders.
+#[tauri::command]
+async fn subtitles_find(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
+    blocking(move || subtitles::videos(&paths, true)).await
+}
+
+/// What OpenSubtitles offers for a video in the wanted languages, best first.
+#[tauri::command]
+async fn subtitle_search(
+    path: PathBuf,
+    kept: State<'_, Arc<SubtitleSession>>,
+) -> Result<Vec<subtitles::Found>, String> {
+    let kept = kept.inner().clone();
+    blocking(move || {
+        let net = subtitles::UreqNet::default();
+        let (account, session) = subtitle_access(&net, &kept)?;
+        let wanted = settings::load().wanted_subtitles();
+        subtitles::search(&net, &account, &session, &path, &wanted)
+    })
+    .await?
+}
+
+/// Fetches one subtitle and saves it beside the video.
+#[tauri::command]
+async fn subtitle_download(
+    path: PathBuf,
+    found: subtitles::Found,
+    kept: State<'_, Arc<SubtitleSession>>,
+) -> Result<subtitles::Saved, String> {
+    let kept = kept.inner().clone();
+    blocking(move || {
+        let net = subtitles::UreqNet::default();
+        let (account, session) = subtitle_access(&net, &kept)?;
+        subtitles::download(&net, &account, &session, &path, &found)
+    })
+    .await?
 }
 
 /// The archives among the given files and folders.
@@ -466,6 +524,9 @@ fn main() {
             autostart_get,
             autostart_set,
             episodes_export,
+            subtitles_find,
+            subtitle_search,
+            subtitle_download,
             archives_find,
             archive_extract,
             update_check,
@@ -473,6 +534,7 @@ fn main() {
             open_releases
         ])
         .manage(Pending::default())
+        .manage(Arc::new(SubtitleSession::default()))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // The window is built here so that a portable copy can keep the

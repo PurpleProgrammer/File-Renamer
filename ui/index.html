@@ -22,6 +22,7 @@
         <button class="rail-item" data-view="general" data-i18n="nav.general"></button>
       </div>
       <div class="rail-group rail-tools">
+        <button class="rail-item" data-view="subtitles" data-i18n="nav.subtitles"></button>
         <button class="rail-item" data-view="archives" data-i18n="nav.archives"></button>
         <button class="rail-item" data-view="checksums" data-i18n="nav.checksums"></button>
         <button class="rail-item" data-view="history" data-i18n="nav.history"></button>
@@ -107,6 +108,28 @@
             <button class="btn primary" id="go" disabled></button>
           </div>
         </footer>
+      </section>
+
+      <section class="view page" id="view-subtitles" hidden>
+        <header class="page-head">
+          <h1 data-i18n="subs.title"></h1>
+          <p data-i18n="subs.lead"></p>
+        </header>
+        <div class="toolbar">
+          <button class="btn" id="subs-files" data-i18n="pick.files"></button>
+          <button class="btn" id="subs-folder" data-i18n="pick.folder"></button>
+          <span class="note" id="subs-langs"></span>
+          <span class="spacer"></span>
+          <button class="btn quiet" id="subs-clear" data-i18n="pick.clear"></button>
+          <button class="btn primary" id="subs-go" disabled></button>
+        </div>
+        <div class="table-wrap" id="drop-subtitles">
+          <p class="note" id="subs-empty" data-i18n="subs.empty"></p>
+          <table class="names" id="subs-table" hidden>
+            <thead><tr><th data-i18n="subs.col"></th><th data-i18n="subs.offer"></th></tr></thead>
+            <tbody id="subs-rows"></tbody>
+          </table>
+        </div>
       </section>
 
       <section class="view page" id="view-archives" hidden>
@@ -201,6 +224,18 @@
               <option value="tvmaze" data-i18n="settings.series_tvmaze"></option>
               <option value="tmdb" data-i18n="settings.series_tmdb"></option>
             </select>
+          </div>
+          <div class="field">
+            <label for="set-os-key" data-i18n="settings.os_key"></label>
+            <input id="set-os-key" type="password" spellcheck="false" autocomplete="off">
+            <p class="help" data-i18n="settings.os_key_help"></p>
+            <div class="pair">
+              <input id="set-os-user" type="text" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.os_user">
+              <input id="set-os-password" type="password" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.os_password">
+            </div>
+            <p class="help" data-i18n="settings.os_login_help"></p>
+            <input id="set-os-langs" type="text" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.os_langs">
+            <p class="help" data-i18n="settings.os_langs_help"></p>
           </div>
           <div class="field">
             <label for="set-ui" data-i18n="settings.ui"></label>

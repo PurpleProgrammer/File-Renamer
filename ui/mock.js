@@ -147,6 +147,16 @@
     autostart_set: () => null,
     episodes: () => structuredClone(darkEpisodes),
     episodes_export: () => null,
+    subtitles_find: () => [`${dir}/Dark.S01E05.mkv`, `${dir}/Heat (1995).mkv`, `${dir}/Urlaub 2019.mp4`],
+    subtitle_search: (a) =>
+      new Promise((resolve) =>
+        setTimeout(() => {
+          if (a.path.includes('Urlaub')) return resolve([]);
+          const offer = (file_id, language, release, downloads, more) => ({ file_id, language, release, downloads, hearing_impaired: false, trusted: true, exact: false, machine: false, ...more });
+          resolve([offer(1, 'de', 'Dark.S01E05.German.1080p.WEB', 4211, { exact: true }), offer(2, 'de', 'Dark.S01E05.720p.NF', 310, { hearing_impaired: true }), offer(3, 'en', 'Dark.S01E05.WEBRip', 15020)]);
+        }, 120),
+      ),
+    subtitle_download: (a) => new Promise((resolve) => setTimeout(() => resolve({ path: `${a.path.slice(0, a.path.lastIndexOf('.'))}.${a.found.language}.srt`, remaining: 17 }), 120)),
     archives_find: () => [`${dir}/Dark.S01E05.part1.rar`, `${dir}/Musik.zip`, `${dir}/Geheim.7z`],
     archive_extract: (a) =>
       new Promise((resolve, reject) =>
