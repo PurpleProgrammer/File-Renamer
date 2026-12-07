@@ -204,6 +204,17 @@
             <label class="check"><input id="set-autostart" type="checkbox"> <span data-i18n="settings.autostart"></span></label>
             <p class="help" data-i18n="settings.autostart_help"></p>
           </div>
+          <div class="field" id="update-field">
+            <label data-i18n="update.title"></label>
+            <div class="update-row">
+              <button class="btn small" type="button" id="update-check" data-i18n="update.check"></button>
+              <button class="btn small primary" type="button" id="update-install" hidden></button>
+              <button class="btn small quiet" type="button" id="update-page" data-i18n="update.page" hidden></button>
+            </div>
+            <p class="help" id="update-status" aria-live="polite"></p>
+            <label class="check"><input id="set-updates" type="checkbox"> <span data-i18n="update.at_start"></span></label>
+            <p class="help" data-i18n="update.help"></p>
+          </div>
           <div class="form-foot">
             <button class="btn primary" type="submit" data-i18n="settings.save"></button>
             <span class="note" id="settings-home"></span>

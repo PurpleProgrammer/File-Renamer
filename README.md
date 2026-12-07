@@ -1,123 +1,135 @@
 # File Renamer
 
-Benennt Filme, Serien, Musik, Fotos und beliebige andere Dateien um. Zuerst zeigt File Renamer, wie jede Datei heissen würde; geändert wird erst nach deiner Bestätigung, und jede Umbenennung lässt sich zurücknehmen.
+**English** · [Deutsch](README.de.md)
 
-Version 0.5, geschrieben in Rust. Desktop-App (Tauri) für Windows, macOS und Linux, dazu ein Kommandozeilenwerkzeug. Oberfläche auf Deutsch und Englisch.
+Renames movies, series, music, photos and any other files. File Renamer first shows what each file would be called; nothing changes until you confirm, and every rename can be taken back.
 
-## Was Version 0.5 kann
+Version 0.6, written in Rust. Desktop app (Tauri) for Windows, macOS and Linux, plus a command line tool. Interface in English and German.
 
-| Bereich | Woher die Namen kommen |
+## What version 0.6 does
+
+| Area | Where the names come from |
 | --- | --- |
-| Filme | Titel und Jahr von TMDb (eigener, kostenloser Schlüssel nötig) |
-| Serien | Staffel, Folge und Folgentitel von TVmaze (ohne Schlüssel) oder TMDb |
-| Musik | Tags in MP3, FLAC, M4A, OGG, Opus, WAV und weiteren |
-| Fotos | Aufnahmedatum und Kamera aus den EXIF-Daten, sonst das Dateidatum |
-| Alle Dateien | Regeln: Text ersetzen (auch mit regulären Ausdrücken), Schreibweise, einfügen, entfernen, nummerieren |
-| Prüfsummen | SFV (CRC32), MD5, SHA-1, SHA-256 berechnen, als Datei speichern und prüfen |
+| Movies | Title and year from TMDb (needs your own free key) |
+| Series | Season, episode and episode title from TVmaze (no key) or TMDb |
+| Music | Tags in MP3, FLAC, M4A, OGG, Opus, WAV and more |
+| Photos | Date taken and camera from the EXIF data, otherwise the file date |
+| All files | Rules: replace text (also with regular expressions), change case, insert, remove, number |
+| Checksums | Compute SFV (CRC32), MD5, SHA-1, SHA-256, save them as a file and verify |
 
-Dazu in allen Bereichen:
+In all areas:
 
-- Vorschau mit Markierung der Wörter, die neu in den Namen kommen
-- Umbenennen, Kopieren, Hardlink oder symbolische Verknüpfung, oder nur testen
-- Zielordner und Unterordner über die Vorlage (`/` beginnt einen Ordner)
-- Erkennung belegter und doppelter Namen: überspringen, nummerieren oder ersetzen. Eine ersetzte Datei kommt in den Papierkorb; auf Laufwerken ohne Papierkorb (Netzlaufwerk, USB-Stick) wird nicht ersetzt, ausser eine Einstellung (im Terminal `--no-trash`) erlaubt es: Dann wird die vorhandene Datei dort endgültig gelöscht
-- Verlauf mit Rückgängig, auch nach einem Neustart
-- Untertitel behalten Sprache und Art (`Film.de.srt`, `Film.de.forced.srt`)
-- Titel, Staffel und Jahr aus dem Ordnernamen, wenn sie im Dateinamen fehlen (`Inception (2010)/movie.mkv`, `Dark/Staffel 2/E05.mkv`)
-- Serien ohne `S01E02` im Namen: laufende Nummer (`One Piece - 1071`), Staffel und Folge zusammengeschrieben (`Game of Thrones - 301`) oder Sendedatum (`The.Daily.Show.2024.03.14`)
-- Serien werden auch über ihre anderen Titel gefunden (`Haus des Geldes` ist «La Casa de Papel»)
-- Auswahl zwischen mehreren Treffern: Unter jedem neuen Namen steht, was gefunden wurde. Ein Klick darauf zeigt die anderen Treffer und sucht auf Wunsch nach einem anderen Titel. Die Wahl gilt für alle Dateien mit demselben Titel.
-- Episodenliste: «Folge ändern» unter einer Seriendatei zeigt alle Staffeln und Folgen der Serie. Eine Folge lässt sich von Hand zuordnen, wenn der Dateiname keine oder die falsche nennt; Untertitel neben dem Video ziehen mit.
-- Fehlende Folgen: Unter der Liste steht pro Serie, welche gesendeten Folgen einer Staffel nicht unter den Dateien sind (im Terminal nach der Vorschau)
-- Unsichere Treffer werden erst nach deiner Bestätigung umbenannt, zum Beispiel `Dune.mkv` ohne Jahr (1984 oder 2021) oder «One Piece» (Anime oder Realserie)
-- Eintrag im Kontextmenü des Windows-Explorers (in den Einstellungen einschalten): Ein Rechtsklick auf einen Ordner öffnet ihn in File Renamer. Unter Windows 11 steht er unter «Weitere Optionen anzeigen».
-- Vorlagen können nennen, was in der Videodatei steckt: Auflösung, Codecs, Tonkanäle und Tonsprachen, zum Beispiel `Dune (2021) 1080p H265 DE+EN.mkv`
-- Überwachte Ordner (in den Einstellungen einrichten): Was dort neu ankommt, wird von selbst umbenannt und auf Wunsch in einen Zielordner verschoben, kopiert oder verlinkt, solange File Renamer geöffnet ist. Eine Datei wird erst angefasst, wenn sie fertig geschrieben ist. Unsichere Treffer bleiben liegen, bis du sie bestätigst.
-- Auf Wunsch läuft File Renamer nach dem Schliessen des Fensters als Symbol neben der Uhr weiter und startet mit Windows, damit die überwachten Ordner ohne dein Zutun betreut werden (beides in den Einstellungen)
-- Bricht ein Durchgang ab, bleibt das bereits Umbenannte im Verlauf und lässt sich rückgängig machen
+- Preview that marks the words a rename adds to the name
+- Rename, copy, hard link or symbolic link, or only test
+- Target folder and subfolders through the template (`/` starts a folder)
+- Names that are taken or used twice are detected: skip, number or replace. A replaced file goes to the recycle bin. On drives without a recycle bin (network drive, memory stick) nothing is replaced unless a setting (`--no-trash` in the terminal) allows it; the existing file is then deleted for good
+- History with undo, also after a restart
+- Subtitles keep language and kind (`Movie.de.srt`, `Movie.de.forced.srt`)
+- Title, season and year from the folder name when the file name lacks them (`Inception (2010)/movie.mkv`, `Dark/Season 2/E05.mkv`)
+- Series without `S01E02` in the name: running number (`One Piece - 1071`), season and episode written together (`Game of Thrones - 301`) or broadcast date (`The.Daily.Show.2024.03.14`)
+- Series are also found by their other titles (`Money Heist` is “La Casa de Papel”)
+- Choice between several matches: under each new name stands what was found. A click on it shows the other matches and, if you like, searches for another title. The choice applies to all files with the same title.
+- Episode list: “Change episode” under a series file shows all seasons and episodes of the series. An episode can be assigned by hand when the file name gives none or the wrong one; subtitles beside the video follow.
+- Missing episodes: under the list, each series names the broadcast episodes of a season that are not among the files (in the terminal after the preview)
+- Uncertain matches are renamed only after you confirm them, for example `Dune.mkv` without a year (1984 or 2021) or “One Piece” (anime or live action)
+- Entry in the context menu of Windows Explorer (switch it on in the settings): a right click on a folder opens it in File Renamer. On Windows 11 it is under “Show more options”.
+- Templates can name what the video file holds: resolution, codecs, audio channels and audio languages, for example `Dune (2021) 1080p H265 DE+EN.mkv`
+- Watched folders (set up in the settings): what arrives there is renamed by itself and, if you like, moved, copied or linked into a target folder, as long as File Renamer is open. A file is touched only once it is completely written. Uncertain matches wait until you confirm them.
+- If you like, File Renamer keeps running as an icon beside the clock after the window is closed and starts with Windows, so that the watched folders are looked after without you (both in the settings)
+- Placeholders explain themselves: rest the pointer on a placeholder under the name template and it says what it stands for
+- Updates in the settings: “Check for updates” asks the release page; one click downloads the new version, checks its signature and starts again (see [Updates](#updates))
+- If a run breaks off, what was already renamed stays in the history and can be undone
 
-## Namensvorlagen
+## Name templates
 
-| Schreibweise | Bedeutung |
+| Notation | Meaning |
 | --- | --- |
-| `{n}` | Wert einsetzen |
-| `{s:02}` | Zahl mit führenden Nullen |
-| `{date:%Y-%m-%d}` | Datum formatieren |
-| `{n\|upper}` | Filter: `upper`, `lower`, `title`, `trim`, `ascii`, `dots`, `underscores`, `replace(a,b)`, `first(n)`, `pad(n)` |
-| `{n\|replace(:,)}` | Doppelpunkt weglassen: «Mission Impossible» statt «Mission - Impossible» |
-| `[ ({y})]` | Gruppe entfällt, wenn ein Wert darin fehlt |
-| `/` | neuer Ordner |
+| `{n}` | Insert a value |
+| `{s:02}` | Number with leading zeros |
+| `{date:%Y-%m-%d}` | Format a date |
+| `{n\|upper}` | Filters: `upper`, `lower`, `title`, `trim`, `ascii`, `dots`, `underscores`, `replace(a,b)`, `first(n)`, `pad(n)` |
+| `{n\|replace(:,)}` | Leave out the colon: “Mission Impossible” instead of “Mission - Impossible” |
+| `[ ({y})]` | The group is left out when a value in it is missing |
+| `/` | New folder |
 
-Werte je Bereich:
+Values per area:
 
-- Filme: `n` Titel, `y` Jahr, `original` Originaltitel
-- Serien: `n` Serie, `s` Staffel, `e` Folge, `t` Folgentitel, `S00E00` (ergibt `S01E03`) oder `s00e00` (ergibt `s01e03`), `sxe`, `y`, `airdate`
-- Musik: `artist`, `albumartist`, `album`, `title`, `track`, `disc`, `year`, `genre`
-- Fotos: `date`, `camera`, `make`
-- Videos: `vf` Bildformat (`1080p`), `resolution` (`1920x800`), `vc` Videocodec (`H265`), `ac` Tonformat (`EAC3`), `channels` (`5.1`), `lang` Tonsprachen (`de+en`). Gelesen wird aus MKV, WebM, MP4, M4V und MOV; bei anderen Dateien zählt, was im Dateinamen steht. Untertitel übernehmen die Werte ihres Videos.
-- Überall: `fn` bisheriger Name, `ext`, `folder`, `i` laufende Nummer, `modified` Änderungsdatum
+- Movies: `n` title, `y` year, `original` original title
+- Series: `n` series, `s` season, `e` episode, `t` episode title, `S00E00` (gives `S01E03`) or `s00e00` (gives `s01e03`), `sxe`, `y`, `airdate`
+- Music: `artist`, `albumartist`, `album`, `title`, `track`, `disc`, `year`, `genre`
+- Photos: `date`, `camera`, `make`
+- Videos: `vf` picture format (`1080p`), `resolution` (`1920x800`), `vc` video codec (`H265`), `ac` audio format (`EAC3`), `channels` (`5.1`), `lang` audio languages (`de+en`). Read from MKV, WebM, MP4, M4V and MOV; for other files, what the file name says counts. Subtitles take the values of their video.
+- Everywhere: `fn` current name, `ext`, `folder`, `i` running number, `modified` date of last change
 
-Beispiele: `{n} ({y})`, `{n} ({y})[ {vf}][ {vc}][ {lang|upper}]`, `{n}/Staffel {s:02}/{n} - {S00E00} - {t}`, `{albumartist}/{album}/{track:02} {title}`, `{date:%Y}/{date:%Y-%m-%d %H.%M.%S}`.
+Examples: `{n} ({y})`, `{n} ({y})[ {vf}][ {vc}][ {lang|upper}]`, `{n}/Season {s:02}/{n} - {S00E00} - {t}`, `{albumartist}/{album}/{track:02} {title}`, `{date:%Y}/{date:%Y-%m-%d %H.%M.%S}`.
 
-## Kommandozeile
+## Command line
 
 ```bash
-file-renamer rename "D:\Filme" --mode movie --action test
+file-renamer rename "D:\Movies" --mode movie --action test
 ```
 
 ```bash
-file-renamer rename "D:\Serien\Dark" --mode series --format "{n}/Staffel {s:02}/{n} - {S00E00} - {t}"
+file-renamer rename "D:\Series\Dark" --mode series --format "{n}/Season {s:02}/{n} - {S00E00} - {t}"
 ```
 
 ```bash
-file-renamer rename "D:\Musik" --mode music --recursive --format "{albumartist}/{album}/{track:02} {title}"
+file-renamer rename "D:\Music" --mode music --recursive --format "{albumartist}/{album}/{track:02} {title}"
 ```
 
 ```bash
-file-renamer rename "D:\Scans" --replace "scan_=Beleg " --number
+file-renamer rename "D:\Scans" --replace "scan_=Receipt " --number
 ```
 
 ```bash
-file-renamer rename "D:\Filme\Dune.mkv" --mode movie --id 841
+file-renamer rename "D:\Movies\Dune.mkv" --mode movie --id 841
 ```
 
-Bei einem unsicheren Treffer nennt die Vorschau die Möglichkeiten mit ihrer Nummer. `--id` legt den Treffer fest, `--accept-unsure` nimmt jeweils den ersten.
+For an uncertain match the preview lists the possibilities with their number. `--id` fixes the match, `--accept-unsure` takes the first one each time.
 
 ```bash
-file-renamer watch "D:\Downloads\Serien" --mode series --output "E:\Serien" --action hardlink
+file-renamer watch "D:\Downloads\Series" --mode series --output "E:\Series" --action hardlink
 ```
 
-`watch` läuft, bis du es mit Strg+C beendest, und sieht alle 30 Sekunden nach. Ohne Ordner überwacht es die Ordner aus den Einstellungen der App. Es überwacht immer nur ein Programm: entweder die App oder die Kommandozeile.
+`watch` runs until you stop it with Ctrl+C and looks every 30 seconds. Without a folder it watches the folders from the app's settings. Only one program watches at a time: either the app or the command line.
 
 ```bash
 file-renamer undo
 ```
 
 ```bash
-file-renamer check create "D:\Filme" --algo sha256
+file-renamer check create "D:\Movies" --algo sha256
 ```
 
 ```bash
-file-renamer config set tmdb-key DEIN_SCHLUESSEL
+file-renamer config set tmdb-key YOUR_KEY
 ```
 
-`file-renamer --help` zeigt alle Befehle.
+`file-renamer --help` shows all commands.
 
-## TMDb-Schlüssel
+## TMDb key
 
-Für Filme braucht File Renamer deinen eigenen Schlüssel: Konto auf themoviedb.org anlegen, dann Einstellungen, API. Der Schlüssel wird nur lokal in den Einstellungen gespeichert. Dieses Produkt nutzt die TMDb-API, ist aber nicht von TMDb unterstützt oder zertifiziert.
+For movies File Renamer needs your own key: create an account at themoviedb.org, then Settings, API. The key is stored only locally in the settings. This product uses the TMDb API but is not endorsed or certified by TMDb.
 
-## Portable Version
+## Portable version
 
-Für Windows gibt es neben den Installern ein ZIP (`File.Renamer_…_x64-portable.zip`). Entpacken, `File Renamer.exe` starten, fertig; installiert wird nichts. Im Ordner liegt auch das Kommandozeilenwerkzeug `file-renamer.exe`.
+For Windows there is a ZIP beside the installers (`File.Renamer_…_x64-portable.zip`). Unpack it, start `File Renamer.exe`, done; nothing is installed. The folder also holds the command line tool `file-renamer.exe`.
 
-Die Datei `portable.txt` neben dem Programm schaltet den portablen Betrieb ein: Einstellungen, Verlauf und die Daten der Oberfläche liegen dann im Unterordner `data`. Der Ordner muss deshalb beschreibbar sein, also nicht unter `C:\Program Files` liegen. Voraussetzung ist die WebView2-Laufzeit von Microsoft, die bei Windows 11 und aktuellem Windows 10 dabei ist.
+The file `portable.txt` beside the program switches on portable use: settings, history and the interface's data are then in the subfolder `data`. The folder must therefore be writable, so not under `C:\Program Files`. It needs Microsoft's WebView2 runtime, which comes with Windows 11 and current Windows 10.
 
-Unter Linux läuft das AppImage ohne Installation, unter macOS die App aus dem `.app.tar.gz`.
+On Linux the AppImage runs without installation, on macOS the app from the `.app.tar.gz`.
 
-## Selbst bauen
+## Updates
 
-Voraussetzung: [Rust](https://rustup.rs) und Node.js. Unter Linux zusätzlich die [Tauri-Bibliotheken](https://tauri.app/start/prerequisites/).
+In the settings, “Check for updates” looks for a newer version. If there is one, “Install version …” downloads it from the release page on GitHub, checks its signature and starts File Renamer again. If you like, the app checks at every start; nothing is installed until you start it.
+
+- Windows (installed with `setup.exe` or `.msi`), macOS and the AppImage on Linux update themselves.
+- The portable version and Linux packages (`.deb`, `.rpm`) only say that a new version exists and open the release page. Portable: unpack the new ZIP and take over the folder `data`.
+- Versions before 0.6 do not have the update function; switch to 0.6 or newer by hand once.
+
+## Build it yourself
+
+You need [Rust](https://rustup.rs) and Node.js. On Linux also the [Tauri libraries](https://tauri.app/start/prerequisites/).
 
 ```bash
 cargo test -p file-renamer-core -p file-renamer-cli
@@ -131,22 +143,22 @@ cargo build --release -p file-renamer-cli
 npx @tauri-apps/cli@2 build
 ```
 
-Die Installer liegen danach unter `target/release/bundle`. Auf GitHub baut der Workflow „Installers“ sie für Windows, macOS und Linux, sobald ein Tag wie `v0.1.0` gepusht wird.
+The installers are then under `target/release/bundle`. Because the app can update itself, this step asks for the signing key in `TAURI_SIGNING_PRIVATE_KEY`; without it, `npx @tauri-apps/cli@2 build --no-bundle` builds the program without installers. On GitHub the workflow “Installers” builds them for Windows, macOS and Linux as soon as a tag such as `v0.1.0` is pushed.
 
-## Aufbau
+## Layout
 
-- `crates/core`: Namenserkennung, Vorlagen, Regeln, Quellen, Verlauf, Prüfsummen
-- `crates/cli`: Kommandozeile
-- `src-tauri`: Desktop-App, dünne Schicht über dem Kern
-- `ui`: Oberfläche (HTML, CSS, JavaScript ohne Build-Schritt)
+- `crates/core`: name recognition, templates, rules, sources, history, checksums
+- `crates/cli`: command line
+- `src-tauri`: desktop app, a thin layer over the core
+- `ui`: interface (HTML, CSS, JavaScript without a build step)
 
-## Geplant bis 1.0
+## Planned until 1.0
 
-- Episodenlisten exportieren
-- Untertitel suchen und herunterladen
-- Archive entpacken
-- Anime (AniDB), Musik-Erkennung ohne Tags
+- Export episode lists
+- Search and download subtitles
+- Unpack archives
+- Anime (AniDB), music recognition without tags
 
-## Herkunft
+## Origin
 
-File Renamer ist eine eigenständige Neuentwicklung. Der Funktionsumfang orientiert sich an verbreiteten Umbenennungswerkzeugen; Code, Grafiken und Texte anderer Programme sind nicht enthalten. Schriften: Instrument Sans und IBM Plex Mono (SIL Open Font License, siehe `ui/fonts`).
+File Renamer is an independent new development. Its range of functions follows common renaming tools; code, graphics and texts of other programs are not included. Fonts: Instrument Sans and IBM Plex Mono (SIL Open Font License, see `ui/fonts`).

@@ -18,6 +18,7 @@ use tauri::async_runtime::spawn_blocking;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder, WindowEvent, Wry};
+use tauri_plugin_updater::UpdaterExt;
 
 type Http = Arc<CachedHttp<UreqHttp>>;
 
@@ -215,6 +216,99 @@ fn app_info() -> AppInfo {
     }
 }
 
+/// The newer version that the last search found, kept until it is installed.
+type Pending = Mutex<Option<tauri_plugin_updater::Update>>;
+
+#[derive(Serialize)]
+struct UpdateInfo {
+    current: String,
+    /// The newer version; `None` when this one is the latest.
+    version: Option<String>,
+    notes: String,
+    /// This copy cannot replace itself: a portable folder, or a Linux package
+    /// that the system's package manager owns. The user downloads it instead.
+    manual: bool,
+}
+
+/// Whether the updater can replace the running program.
+fn updates_itself() -> bool {
+    if history::portable_home().is_some() {
+        return false;
+    }
+    // On Linux only an AppImage is a single file that can be swapped.
+    !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some()
+}
+
+/// Asks the release page whether a newer version exists. Nothing is downloaded yet.
+#[tauri::command]
+async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Result<UpdateInfo, String> {
+    let mut builder = app.updater_builder();
+    // For trying an update before it is published. The download is still only
+    // accepted with the signature of the key built into the app.
+    if let Some(url) = std::env::var("FILE_RENAMER_UPDATE_URL")
+        .ok()
+        .and_then(|url| url.parse().ok())
+    {
+        builder = builder.endpoints(vec![url]).map_err(|e| e.to_string())?;
+    }
+    let updater = builder.build().map_err(|e| e.to_string())?;
+    let found = updater.check().await.map_err(|e| e.to_string())?;
+    let info = UpdateInfo {
+        current: file_renamer_core::VERSION.to_string(),
+        version: found.as_ref().map(|update| update.version.clone()),
+        notes: found
+            .as_ref()
+            .and_then(|update| update.body.clone())
+            .unwrap_or_default(),
+        manual: !updates_itself(),
+    };
+    if let Ok(mut pending) = pending.lock() {
+        *pending = found;
+    }
+    Ok(info)
+}
+
+#[derive(Clone, Serialize)]
+struct UpdateProgress {
+    done: u64,
+    total: Option<u64>,
+}
+
+/// Downloads the version found by [`update_check`], checks its signature,
+/// installs it and starts the app again. On Windows the installer ends the app.
+#[tauri::command]
+async fn update_install(app: AppHandle, pending: State<'_, Pending>) -> Result<(), String> {
+    if !updates_itself() {
+        return Err("update_manual".into());
+    }
+    let update = pending
+        .lock()
+        .ok()
+        .and_then(|mut pending| pending.take())
+        .ok_or("update_none")?;
+    let mut done = 0u64;
+    let progress = app.clone();
+    update
+        .download_and_install(
+            move |chunk, total| {
+                done += chunk as u64;
+                let _ = progress.emit("update-progress", UpdateProgress { done, total });
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    app.restart()
+}
+
+/// Opens the page with the downloads in the browser.
+#[tauri::command]
+fn open_releases() -> Result<(), String> {
+    shell::open_url(RELEASES)
+}
+
+const RELEASES: &str = "https://github.com/PurpleProgrammer/File-Renamer/releases/latest";
+
 /// Files and folders the app was started with, as the Explorer menu does.
 #[tauri::command]
 fn startup_paths() -> Vec<PathBuf> {
@@ -336,8 +430,13 @@ fn main() {
             episodes,
             tray_labels,
             autostart_get,
-            autostart_set
+            autostart_set,
+            update_check,
+            update_install,
+            open_releases
         ])
+        .manage(Pending::default())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // The window is built here so that a portable copy can keep the
             // browser data in its own folder as well.

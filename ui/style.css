@@ -102,6 +102,8 @@ input::placeholder { color: var(--slate); opacity: 0.8; }
   border: 1px dashed var(--line); border-radius: 4px; padding: 2px 6px; cursor: pointer;
 }
 .chip:hover { color: var(--ink); border-style: solid; border-color: var(--slate); }
+.update-row { display: flex; flex-wrap: wrap; gap: 8px; }
+#update-status:empty { display: none; }
 .tip {
   position: fixed; z-index: 30; max-width: 340px; padding: 7px 10px; pointer-events: none;
   font-size: 12.5px; line-height: 1.4; color: var(--sheet); background: var(--ink); border-radius: 6px;
