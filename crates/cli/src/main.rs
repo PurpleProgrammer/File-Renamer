@@ -863,6 +863,7 @@ fn fetch_subtitles(args: SubtitlesArgs) -> Result<ExitCode, String> {
             println!("{}: {} on offer", name(video), found.len());
             for f in found.iter().take(8) {
                 let marks = [
+                    (!f.fits, "another title"),
                     (f.exact, "made for this file"),
                     (f.trusted, "trusted"),
                     (f.hearing_impaired, "for the hearing impaired"),
@@ -885,6 +886,14 @@ fn fetch_subtitles(args: SubtitlesArgs) -> Result<ExitCode, String> {
             println!("{}: nothing found", name(video));
             continue;
         };
+        if !best.fits {
+            println!(
+                "{}: nothing found for this title ({} offers for other titles, see --list)",
+                name(video),
+                found.len()
+            );
+            continue;
+        }
         match subtitles::download(&net, &account, &session, video, best) {
             Ok(done) => {
                 println!("{}\n    -> {}", name(video), name(&done.path));
