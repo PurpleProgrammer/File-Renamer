@@ -78,11 +78,27 @@
   const online = (mode) => mode === 'movie' || mode === 'series';
   const keyOf = (row) => (row[0].startsWith('Dune.') ? 'dune' : row[1].replace(/ S\d+E\d+$/, '').toLowerCase() || row[0].toLowerCase());
 
-  const preview = ({ mode, files, picks = {} }) => {
+  // Season 1 of "Dark" and the start of season 2, for the episode list.
+  const darkTitles = ['Geheimnisse', 'Lügen', 'Gestern und Heute', 'Doppelleben', 'Wahrheiten', 'Sic Mundus Creatus Est', 'Kreuzwege', 'Was man sät, das wird man ernten', 'Alles ist jetzt', 'Alpha und Omega'];
+  const darkEpisodes = [
+    { season: 0, number: 1, title: 'Making of', airdate: '2018-01-01' },
+    ...darkTitles.map((title, i) => ({ season: 1, number: i + 1, title, airdate: '2017-12-01' })),
+    { season: 2, number: 1, title: 'Anfänge und Enden', airdate: '2019-06-21' },
+    { season: 2, number: 2, title: 'Dunkle Materie', airdate: '2019-06-21' },
+  ];
+  const two = (n) => String(n).padStart(2, '0');
+
+  const preview = ({ mode, files, picks = {}, episodes = {} }) => {
     const seen = new Map();
     const groups = new Map();
     const items = files.map((source) => {
-      const row = samples[mode].find((s) => `${dir}/${s[0]}` === source) || [source, '', null, 'no_match'];
+      let row = samples[mode].find((s) => `${dir}/${s[0]}` === source) || [source, '', null, 'no_match'];
+      const byHand = mode === 'series' && episodes[source];
+      const assigned = byHand && darkEpisodes.find((e) => e.season === byHand.season && e.number === byHand.number);
+      if (assigned) {
+        const code = `S${two(assigned.season)}E${two(assigned.number)}`;
+        row = [row[0], `Dark ${code}`, `Dark/Staffel ${two(assigned.season)}/Dark - ${code} - ${assigned.title}.mkv`];
+      }
       const group = online(mode) ? keyOf(row) : '';
       const pick = picks[group];
       if (group && !groups.has(group)) {
@@ -92,7 +108,7 @@
         const choices = dune ? dunes : row[2] ? [{ id: 1, title, year, other: '', note: '' }] : [];
         groups.set(group, { key: group, title, choices, chosen: pick?.id || choices[0]?.id || null, unsure: dune && !pick?.id });
       }
-      if (!row[2]) return { source, target: null, status: 'no_match', detail: row[3], matched: row[1], group };
+      if (!row[2]) return { source, target: null, status: 'no_match', detail: row[3], matched: row[1], group: mode === 'series' ? 'dark' : group };
       const found = groups.get(group);
       const chosen = found?.choices.find((c) => c.id === found.chosen);
       const name = chosen && group === 'dune' ? row[2].replace('Dune (2021)', `${chosen.title.replace(':', ' -')} (${chosen.year})`) : row[2];
@@ -106,9 +122,16 @@
         seen.get(target).detail = 'duplicate_target';
       }
       const item = { source, target, status, detail, matched: row[1], group };
+      const code = mode === 'series' && /S(\d+)E(\d+)$/.exec(row[1]);
+      if (code) item.episode = { series: 1, season: Number(code[1]), number: Number(code[2]), last: Number(code[2]) };
       seen.set(target, item);
       return item;
     });
+    for (const group of groups.values()) {
+      const have = items.filter((i) => i.group === group.key && i.episode).map((i) => i.episode);
+      if (mode !== 'series' || !have.length) continue;
+      group.missing = darkEpisodes.filter((e) => have.some((h) => h.season === e.season) && !have.some((h) => h.season === e.season && h.number === e.number));
+    }
     return { items, groups: [...groups.values()] };
   };
 
@@ -122,6 +145,7 @@
     tray_labels: () => null,
     autostart_get: () => false,
     autostart_set: () => null,
+    episodes: () => structuredClone(darkEpisodes),
     watch_status: () => (settings.watches || []).map((w, i) => ({
       folder: w.folder,
       done: [],
