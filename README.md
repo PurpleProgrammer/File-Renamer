@@ -159,6 +159,10 @@ The installers are then under `target/release/bundle`. Because the app can updat
 - Unpack archives
 - Anime (AniDB), music recognition without tags
 
+## License
+
+File Renamer is released under the [MIT License](LICENSE). The fonts in `ui/fonts` keep their own license (SIL Open Font License).
+
 ## Origin
 
 File Renamer is an independent new development. Its range of functions follows common renaming tools; code, graphics and texts of other programs are not included. Fonts: Instrument Sans and IBM Plex Mono (SIL Open Font License, see `ui/fonts`).
