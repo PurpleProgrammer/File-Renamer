@@ -495,7 +495,8 @@ async function searchSubtitles(rows) {
     if (!state.subtitles.rows.includes(row)) continue;
     try {
       row.offers = await invoke('subtitle_search', { path: row.path });
-      row.pick = 0;
+      // Offers for another title are only fetched when chosen by hand.
+      row.pick = row.offers[0]?.fits ? 0 : -1;
       row.state = row.offers.length ? 'found' : 'none';
     } catch (error) {
       Object.assign(row, { state: 'failed', error: String(error) });
@@ -518,7 +519,7 @@ async function downloadSubtitles() {
   let saved = 0;
   let stopped = null;
   for (const row of box.rows) {
-    if (row.state !== 'found') continue;
+    if (row.state !== 'found' || row.pick < 0) continue;
     row.state = 'saving';
     renderSubtitles();
     try {
@@ -552,7 +553,7 @@ function renderSubtitles() {
   const hasKey = !!(state.settings.opensubtitles_key || '').trim();
   const wanted = (state.settings.subtitle_languages || state.settings.language || 'de').toUpperCase();
   $('subs-langs').textContent = hasKey ? t('subs.langs', { langs: wanted }) : t('subs.why.subtitle_key_missing');
-  const ready = rows.filter((row) => row.state === 'found').length;
+  const ready = rows.filter((row) => row.state === 'found' && row.pick >= 0).length;
   $('subs-go').disabled = busy || ready === 0;
   $('subs-go').textContent = ready === 1 ? t('subs.go_1') : ready === 0 ? t('subs.go_0') : t('subs.go', { n: ready });
   $('subs-clear').disabled = busy;
@@ -573,8 +574,14 @@ function renderSubtitles() {
     else {
       const select = el('select', 'subs-pick');
       select.setAttribute('aria-label', t('subs.offer'));
+      if (row.pick < 0) {
+        const none = el('option', '', t('subs.choose'));
+        none.value = '-1';
+        none.selected = true;
+        select.append(none);
+      }
       row.offers.forEach((offer, index) => {
-        const option = el('option', '', offerLabel(offer));
+        const option = el('option', '', `${offer.fits ? '' : `${offer.title} · `}${offerLabel(offer)}`);
         option.value = String(index);
         option.selected = index === row.pick;
         select.append(option);
@@ -587,7 +594,8 @@ function renderSubtitles() {
       });
       cell.append(select);
       const offer = row.offers[row.pick];
-      cell.append(el('div', 'sub', `${offer.title ? `${offer.title} · ` : ''}${t('subs.count', { n: row.offers.length, d: offer.downloads })}`));
+      if (offer) cell.append(el('div', 'sub', `${offer.title ? `${offer.title} · ` : ''}${t('subs.count', { n: row.offers.length, d: offer.downloads })}`));
+      else cell.append(el('div', 'sub', t('subs.unsure', { n: row.offers.length })));
       if (row.error) cell.append(el('div', 'reason', subtitleReason(row.error)));
     }
     tr.append(cell);

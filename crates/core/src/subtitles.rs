@@ -188,6 +188,10 @@ pub struct Found {
     /// The film or series the subtitle belongs to, e.g. `Dark (2017)`.
     #[serde(default)]
     pub title: String,
+    /// Whether that is the title the video's name asks for, or the subtitle
+    /// was made for exactly this file. Others are only fetched when chosen by hand.
+    #[serde(default)]
+    pub fits: bool,
 }
 
 /// What a video's name says, for asking and for judging the answers.
@@ -367,7 +371,9 @@ pub fn search(
                 .to_string();
             let own = words(&release);
             let shared = name.words.iter().filter(|w| own.contains(w)).count();
+            let exact = flag(a, "moviehash_match");
             let found = Found {
+                fits: exact || fit >= TITLE_FITS,
                 title: match year {
                     Some(year) if !title.is_empty() => format!("{title} ({year})"),
                     _ => title.to_string(),
@@ -378,14 +384,14 @@ pub fn search(
                 downloads: a.get("download_count").and_then(Json::as_u64).unwrap_or(0),
                 hearing_impaired: flag(a, "hearing_impaired"),
                 trusted: flag(a, "from_trusted"),
-                exact: flag(a, "moviehash_match"),
+                exact,
                 machine: flag(a, "ai_translated") || flag(a, "machine_translated"),
             };
             Some((found, fit, shared))
         })
         .collect();
-    if found.iter().any(|(_, fit, _)| *fit >= TITLE_FITS) {
-        found.retain(|(_, fit, _)| *fit >= TITLE_FITS);
+    if found.iter().any(|(found, _, _)| found.fits) {
+        found.retain(|(found, _, _)| found.fits);
     }
     let rank = |language: &str| {
         wanted
@@ -518,11 +524,13 @@ mod tests {
                         "files": [{ "file_id": id, "file_name": "x.srt" }]
                     }})
                 };
+                // Nothing was made for the holiday film itself.
+                let made_for_file = !url.contains("query=holiday");
                 return Ok(json!({ "data": [
                     entry(1, "en", 900, false, false),
                     entry(2, "de", 5, false, true),
                     entry(3, "de", 40, false, false),
-                    entry(4, "en", 1, true, false),
+                    entry(4, "en", 1, made_for_file, false),
                     entry(5, "de", 99999, false, false),
                     entry(6, "de", 2, false, false),
                     { "attributes": { "language": "de", "files": [] } }
@@ -575,8 +583,15 @@ mod tests {
         // Not 5: that is another series. 6 is named most like the file.
         assert_eq!(ids, [6, 3, 2, 4, 1]);
         assert_eq!(found[0].title, "Dark (2017)");
+        assert!(found.iter().all(|f| f.fits));
+
+        // A name the service knows nothing of: the offers stay, marked as not fitting.
+        let other = dir.path().join("Holiday.at.the.Lake.S01E05.mkv");
+        let found = search(&net, &account(), &session, &other, &wanted).unwrap();
+        assert_eq!(found.len(), 6);
+        assert!(found.iter().all(|f| !f.fits));
         let calls = net.calls.lock().unwrap();
-        assert_eq!(calls.len(), 2);
+        assert_eq!(calls.len(), 3);
         assert!(calls[0].starts_with("POST https://api.opensubtitles.com/api/v1/login auth=false"));
         assert!(calls[1].starts_with(
             "GET https://vip-api.opensubtitles.com/api/v1/subtitles?episode_number=5&languages=de,en&query=dark&season_number=1&type=episode auth=true"
@@ -606,6 +621,7 @@ mod tests {
             exact: false,
             machine: false,
             title: String::new(),
+            fits: true,
         };
         let session = Session::default();
         assert!(!has_subtitle(&video, "de"));
