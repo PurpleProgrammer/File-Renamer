@@ -4,6 +4,7 @@
 //! ([`engine::preview`]), then apply it ([`history::apply`]). Every applied
 //! change is recorded and can be taken back ([`history::undo`]).
 
+pub mod archive;
 pub mod checksum;
 pub mod engine;
 pub mod history;

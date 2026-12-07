@@ -36,6 +36,7 @@ Dazu in allen Bereichen:
 - Vorlagen können nennen, was in der Videodatei steckt: Auflösung, Codecs, Tonkanäle und Tonsprachen, zum Beispiel `Dune (2021) 1080p H265 DE+EN.mkv`
 - Überwachte Ordner (in den Einstellungen einrichten): Was dort neu ankommt, wird von selbst umbenannt und auf Wunsch in einen Zielordner verschoben, kopiert oder verlinkt, solange File Renamer geöffnet ist. Eine Datei wird erst angefasst, wenn sie fertig geschrieben ist. Unsichere Treffer bleiben liegen, bis du sie bestätigst.
 - Auf Wunsch läuft File Renamer nach dem Schliessen des Fensters als Symbol neben der Uhr weiter und startet mit Windows, damit die überwachten Ordner ohne dein Zutun betreut werden (beides in den Einstellungen)
+- Archive entpacken: Die Ansicht «Entpacken» (im Terminal `file-renamer extract`) entpackt ZIP, 7z und RAR, auch RAR in mehreren Teilen und Archive mit Passwort. Vorhandene Dateien werden nie überschrieben; auf Wunsch kommt das entpackte Archiv in den Papierkorb. Überwachte Ordner können Ankommendes entpacken und danach umbenennen.
 - Platzhalter erklären sich: Fährst du mit der Maus über einen Platzhalter unter der Namensvorlage, steht dort, wofür er steht
 - Updates in den Einstellungen: «Nach Updates suchen» fragt die Release-Seite ab; ein Klick lädt die neue Version, prüft ihre Signatur und startet neu (siehe [Updates](#updates))
 - Bricht ein Durchgang ab, bleibt das bereits Umbenannte im Verlauf und lässt sich rückgängig machen
@@ -92,6 +93,12 @@ file-renamer watch "D:\Downloads\Serien" --mode series --output "E:\Serien" --ac
 ```
 
 `watch` läuft, bis du es mit Strg+C beendest, und sieht alle 30 Sekunden nach. Ohne Ordner überwacht es die Ordner aus den Einstellungen der App. Es überwacht immer nur ein Programm: entweder die App oder die Kommandozeile.
+
+```bash
+file-renamer extract "D:\Downloads" --recursive --delete
+```
+
+Entpackt jedes Archiv im Ordner neben sich selbst und legt es in den Papierkorb, sobald es vollständig entpackt ist. `--password` öffnet geschützte Archive, `--output` setzt einen anderen Zielordner.
 
 ```bash
 file-renamer undo
@@ -156,7 +163,6 @@ Die Installer liegen danach unter `target/release/bundle`. Weil sich die App sel
 
 - Episodenlisten exportieren
 - Untertitel suchen und herunterladen
-- Archive entpacken
 - Anime (AniDB), Musik-Erkennung ohne Tags
 
 ## Lizenz
@@ -165,4 +171,4 @@ File Renamer steht unter der [MIT-Lizenz](LICENSE). Die Schriften in `ui/fonts` 
 
 ## Herkunft
 
-File Renamer ist eine eigenständige Neuentwicklung. Der Funktionsumfang orientiert sich an verbreiteten Umbenennungswerkzeugen; Code, Grafiken und Texte anderer Programme sind nicht enthalten. Schriften: Instrument Sans und IBM Plex Mono (SIL Open Font License, siehe `ui/fonts`).
+File Renamer ist eine eigenständige Neuentwicklung. Der Funktionsumfang orientiert sich an verbreiteten Umbenennungswerkzeugen; Code, Grafiken und Texte anderer Programme sind nicht enthalten. Schriften: Instrument Sans und IBM Plex Mono (SIL Open Font License, siehe `ui/fonts`). RAR-Archive werden mit dem UnRAR-Quelltext von Alexander Roshal gelesen; er darf zum Entpacken von RAR-Archiven verwendet werden, aber nicht, um einen RAR-kompatiblen Packer zu bauen.

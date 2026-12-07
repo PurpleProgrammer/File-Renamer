@@ -6,6 +6,7 @@
 //! a download in progress is left alone. Everything goes through the history
 //! and can be taken back there.
 
+use crate::archive;
 use crate::engine::{self, Mode, Request, Status};
 use crate::history::{self, home, Action, OnConflict};
 use crate::provider::{Http, Source};
@@ -25,6 +26,9 @@ pub struct Watch {
     pub output: Option<PathBuf>,
     pub action: Action,
     pub enabled: bool,
+    /// Unpack archives (ZIP, 7z, RAR) that arrive in the folder. Their files
+    /// land beside them and are renamed like any other; the archive stays.
+    pub unpack: bool,
 }
 
 impl Default for Watch {
@@ -35,6 +39,7 @@ impl Default for Watch {
             output: None,
             action: Action::Move,
             enabled: true,
+            unpack: false,
         }
     }
 }
@@ -59,6 +64,12 @@ pub struct Pass {
     pub arriving: usize,
     /// Why nothing could be done at all, e.g. `folder_missing` or `offline`.
     pub error: String,
+    /// Files that came out of archives at this look.
+    #[serde(default)]
+    pub unpacked: usize,
+    /// Archives that could not be unpacked, e.g. `needs_password`.
+    #[serde(default)]
+    pub archives: Vec<Waiting>,
 }
 
 /// Size and time of the last change, in seconds.
@@ -162,6 +173,60 @@ impl Watcher {
         }
     }
 
+    /// Unpacks the archives of the folder that have arrived completely, beside
+    /// themselves. Returns every archive file there is, volumes included.
+    fn unpack(&mut self, watch: &Watch, pass: &mut Pass) -> Vec<PathBuf> {
+        let mut all = Vec::new();
+        for path in archive::find(std::slice::from_ref(&watch.folder), true) {
+            let volumes = archive::volumes(&path);
+            all.extend(volumes.iter().cloned());
+            let Some(now) = stamp(&path) else {
+                continue;
+            };
+            if let Some(known) = self.settled.get(&path) {
+                if (known.size, known.time) == now {
+                    if known.reason != DONE {
+                        pass.archives.push(Waiting {
+                            path: path.clone(),
+                            reason: known.reason.clone(),
+                        });
+                    }
+                    continue;
+                }
+                self.settled.remove(&path);
+            }
+            // Every volume has to stand still, not only the first.
+            let mut still = true;
+            for volume in &volumes {
+                match stamp(volume) {
+                    Some(at) => {
+                        if self.seen.insert(volume.clone(), at) != Some(at) || !is_free(volume) {
+                            still = false;
+                        }
+                    }
+                    None => still = false,
+                }
+            }
+            if !still {
+                pass.arriving += 1;
+                continue;
+            }
+            match archive::extract(&path, None, None) {
+                Ok(outcome) => {
+                    pass.unpacked += outcome.files.len();
+                    self.settle(&path, DONE);
+                }
+                // The other volumes may still be on their way.
+                Err(reason) if reason == "missing_volume" => pass.arriving += 1,
+                Err(reason) => {
+                    self.settle(&path, &reason);
+                    pass.archives.push(Waiting { path, reason });
+                }
+            }
+        }
+        all
+    }
+
     /// Looks through one folder and renames what is ready.
     pub fn pass(&mut self, watch: &Watch, settings: &Settings, http: &dyn Http) -> Pass {
         let pass = self.pass_in(watch, settings, http, &home());
@@ -188,10 +253,16 @@ impl Watcher {
             pass.error = "nothing_to_do".into();
             return pass;
         }
+        // First the archives, so that what they hold is seen in this same look.
+        let packed = if watch.unpack {
+            self.unpack(watch, &mut pass)
+        } else {
+            Vec::new()
+        };
         let files = engine::expand_paths(std::slice::from_ref(&watch.folder), true, watch.mode);
 
         // Forget what is no longer there.
-        let present: HashSet<&PathBuf> = files.iter().collect();
+        let present: HashSet<&PathBuf> = files.iter().chain(&packed).collect();
         let gone = |path: &PathBuf| path.starts_with(&watch.folder) && !present.contains(path);
         self.seen.retain(|path, _| !gone(path));
         self.settled.retain(|path, _| !gone(path));
@@ -409,6 +480,49 @@ mod tests {
             (0, 0, 0)
         );
         assert_eq!(http.calls.lock().unwrap().len(), asked);
+    }
+
+    #[test]
+    fn an_archive_that_arrives_is_unpacked_and_its_file_renamed() {
+        use std::io::Write;
+        let home = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let packed = dir.path().join("heat.1995.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&packed).unwrap());
+        zip.start_file("heat.1995.mkv", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"film").unwrap();
+        zip.finish().unwrap();
+        fs::write(dir.path().join("broken.zip"), b"not a zip").unwrap();
+        let mut watch = Watch {
+            folder: dir.path().to_path_buf(),
+            ..Watch::default()
+        };
+        let http = films();
+        let mut watcher = Watcher::default();
+
+        // Without the setting, archives are left alone.
+        for _ in 0..2 {
+            let pass = watcher.pass_in(&watch, &settings(), &http, home.path());
+            assert_eq!((pass.unpacked, pass.archives.len()), (0, 0));
+        }
+
+        watch.unpack = true;
+        let first = watcher.pass_in(&watch, &settings(), &http, home.path());
+        assert_eq!((first.unpacked, first.arriving), (0, 2));
+        let second = watcher.pass_in(&watch, &settings(), &http, home.path());
+        assert_eq!(second.unpacked, 1);
+        assert_eq!(second.archives[0].reason, "damaged");
+        // The film was seen for the first time just now; the next look renames it.
+        let third = watcher.pass_in(&watch, &settings(), &http, home.path());
+        assert_eq!(third.done.len(), 1);
+        assert_eq!(
+            names(dir.path()),
+            ["Heat (1995).mkv", "broken.zip", "heat.1995.zip"]
+        );
+        // The archive is not unpacked a second time; the broken one keeps waiting.
+        let fourth = watcher.pass_in(&watch, &settings(), &http, home.path());
+        assert_eq!((fourth.unpacked, fourth.archives.len()), (0, 1));
     }
 
     #[test]

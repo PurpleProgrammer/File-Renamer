@@ -425,7 +425,7 @@ fn beside(subtitle: &Path, planned: &Path, actual: &Path) -> PathBuf {
 /// Puts a file that is about to be replaced into the recycle bin. Where there
 /// is none the file stays, since replacing it could not be taken back, unless
 /// the user allowed it with `without_trash`. True when the file is gone for good.
-fn discard(path: &Path, without_trash: bool) -> Result<bool, String> {
+pub(crate) fn discard(path: &Path, without_trash: bool) -> Result<bool, String> {
     discard_on(path, has_recycle_bin(path), without_trash)
 }
 
