@@ -22,6 +22,7 @@
         <button class="rail-item" data-view="general" data-i18n="nav.general"></button>
       </div>
       <div class="rail-group rail-tools">
+        <button class="rail-item" data-view="archives" data-i18n="nav.archives"></button>
         <button class="rail-item" data-view="checksums" data-i18n="nav.checksums"></button>
         <button class="rail-item" data-view="history" data-i18n="nav.history"></button>
         <button class="rail-item" data-view="settings" data-i18n="nav.settings"></button>
@@ -106,6 +107,33 @@
             <button class="btn primary" id="go" disabled></button>
           </div>
         </footer>
+      </section>
+
+      <section class="view page" id="view-archives" hidden>
+        <header class="page-head">
+          <h1 data-i18n="arc.title"></h1>
+          <p data-i18n="arc.lead"></p>
+        </header>
+        <div class="toolbar">
+          <button class="btn" id="arc-files" data-i18n="pick.files"></button>
+          <button class="btn" id="arc-folder" data-i18n="pick.folder"></button>
+          <button class="btn quiet" id="arc-output" title=""></button>
+          <input id="arc-password" type="password" autocomplete="off" spellcheck="false" data-i18n-placeholder="arc.password">
+          <label class="check"><input type="checkbox" id="arc-remove"> <span data-i18n="arc.remove"></span></label>
+          <span class="spacer"></span>
+          <button class="btn quiet" id="arc-clear" data-i18n="pick.clear"></button>
+          <button class="btn primary" id="arc-go" disabled></button>
+        </div>
+        <div class="table-wrap" id="drop-archives">
+          <p class="note" id="arc-empty" data-i18n="arc.empty"></p>
+          <table class="names" id="arc-table" hidden>
+            <thead><tr><th data-i18n="arc.col"></th><th data-i18n="arc.result"></th></tr></thead>
+            <tbody id="arc-rows"></tbody>
+          </table>
+        </div>
+        <div class="toolbar" id="arc-after" hidden>
+          <button class="btn" id="arc-rename"></button>
+        </div>
       </section>
 
       <section class="view page" id="view-checksums" hidden>

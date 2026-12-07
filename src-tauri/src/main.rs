@@ -4,6 +4,7 @@
 
 mod shell;
 
+use file_renamer_core::archive;
 use file_renamer_core::checksum::{self, Algo, Check, Sum};
 use file_renamer_core::engine::{self, Item, Mode, Plan, Request};
 use file_renamer_core::history::{self, Action, ApplyReport, Entry, OnConflict, UndoReport};
@@ -92,6 +93,29 @@ fn history_list() -> Vec<Entry> {
 #[tauri::command]
 async fn history_undo(id: Option<String>) -> Result<UndoReport, String> {
     blocking(move || history::undo(id.as_deref()).map_err(|e| e.to_string())).await?
+}
+
+/// The archives among the given files and folders.
+#[tauri::command]
+async fn archives_find(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
+    blocking(move || archive::find(&paths, true)).await
+}
+
+/// Unpacks one archive. With `remove`, a completely unpacked archive goes to
+/// the recycle bin; the second value says whether that happened.
+#[tauri::command]
+async fn archive_extract(
+    path: PathBuf,
+    output: Option<PathBuf>,
+    password: Option<String>,
+    remove: bool,
+) -> Result<(archive::Outcome, bool), String> {
+    blocking(move || {
+        let outcome = archive::extract(&path, output.as_deref(), password.as_deref())?;
+        let removed = remove && outcome.skipped.is_empty() && archive::remove(&path).is_ok();
+        Ok((outcome, removed))
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -431,6 +455,8 @@ fn main() {
             tray_labels,
             autostart_get,
             autostart_set,
+            archives_find,
+            archive_extract,
             update_check,
             update_install,
             open_releases

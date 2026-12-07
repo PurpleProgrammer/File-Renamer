@@ -102,6 +102,8 @@ input::placeholder { color: var(--slate); opacity: 0.8; }
   border: 1px dashed var(--line); border-radius: 4px; padding: 2px 6px; cursor: pointer;
 }
 .chip:hover { color: var(--ink); border-style: solid; border-color: var(--slate); }
+#arc-password { width: 170px; height: 32px; }
+#arc-after { padding-top: 12px; }
 .update-row { display: flex; flex-wrap: wrap; gap: 8px; }
 #update-status:empty { display: none; }
 .tip {
