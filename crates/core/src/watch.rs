@@ -258,7 +258,7 @@ impl Watcher {
             .filter(|item| item.status == Status::Ok)
             .cloned()
             .collect();
-        let report = history::apply_in(home, &sure, watch.action, OnConflict::Skip);
+        let report = history::apply_in(home, &sure, watch.action, OnConflict::Skip, false);
         let renamed: HashMap<&PathBuf, &PathBuf> =
             report.done.iter().map(|c| (&c.from, &c.to)).collect();
 

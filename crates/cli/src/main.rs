@@ -145,6 +145,10 @@ struct RenameArgs {
     /// What to do when the new name is taken.
     #[arg(long, value_enum)]
     conflict: Option<ConflictArg>,
+    /// With `--conflict overwrite`: replace files on drives without a recycle
+    /// bin too (network shares, memory sticks). They are deleted for good.
+    #[arg(long)]
+    no_trash: bool,
     /// Include subfolders.
     #[arg(short, long)]
     recursive: bool,
@@ -243,6 +247,12 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("Restored {} files from {}.", report.restored, report.id);
             for f in &report.failed {
                 eprintln!("Could not restore {}: {}", f.path.display(), f.reason);
+            }
+            for path in &report.lost {
+                println!(
+                    "The file that was replaced was deleted for good: {}",
+                    path.display()
+                );
             }
             for path in &report.in_trash {
                 println!(
@@ -523,7 +533,8 @@ fn rename(args: RenameArgs) -> Result<ExitCode, String> {
             return Ok(ExitCode::SUCCESS);
         }
     }
-    let report = history::apply(&items, action, on_conflict);
+    let without_trash = args.no_trash || saved.replace_without_trash;
+    let report = history::apply(&items, action, on_conflict, without_trash);
     println!(
         "\nDone: {} renamed, {} skipped, {} failed.",
         report.done.len(),
@@ -582,7 +593,7 @@ fn explain(detail: &str) -> String {
         "no_date" => "no date found".into(),
         "empty_name" => "the new name would be empty".into(),
         "target_exists" => "a file with the new name already exists".into(),
-        "no_trash" => "the drive has no recycle bin, so the existing file was not replaced".into(),
+        "no_trash" => "the drive has no recycle bin, so the existing file was not replaced (--no-trash replaces it for good)".into(),
         "duplicate_target" => "several files would get this name".into(),
         "video_conflict" => "the new name of its video is taken".into(),
         "unsure" => "uncertain match, see below".into(),
