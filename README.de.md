@@ -40,7 +40,7 @@ Dazu in allen Bereichen:
 - Untertitel: Die Ansicht «Untertitel» (im Terminal: `file-renamer subtitles`) sucht auf OpenSubtitles.com passende Untertitel und speichert sie neben dem Video als `Film.de.srt`. Sprachen und ihre Reihenfolge bestimmst du; vorhandene Dateien werden nie überschrieben. Nötig ist ein eigener, kostenloser API-Schlüssel von opensubtitles.com, einzutragen in den Einstellungen.
 - Episodenlisten: Die ganze Liste einer Serie oder die Folgen, die in deinen Dateien fehlen, lassen sich als CSV, JSON, Markdown oder Text speichern (im Terminal: `file-renamer episodes`).
 - Archive entpacken: Die Ansicht «Entpacken» (im Terminal `file-renamer extract`) entpackt ZIP, 7z und RAR, auch RAR in mehreren Teilen und Archive mit Passwort. Vorhandene Dateien werden nie überschrieben; auf Wunsch kommt das entpackte Archiv in den Papierkorb. Überwachte Ordner können Ankommendes entpacken und danach umbenennen.
-- Ton- und Untertitelspuren: Die Ansicht «Spuren» (im Terminal `file-renamer tracks`) ordnet die Spuren vieler MKV-Dateien auf einmal um, entfernt Spuren und setzt Standard, Erzwungen, Sprache und Name. Du richtest die erste Datei ein; alle Dateien mit denselben Spuren folgen, andere bleiben unberührt. Ändern sich nur Markierungen, Sprache oder Name, werden die Dateien an Ort und Stelle angepasst. Ändert sich die Reihenfolge, wird jede Datei neu geschrieben und das Original kommt in den Papierkorb (oder bleibt, wenn ein Zielordner gewählt ist). Nötig ist [MKVToolNix](https://mkvtoolnix.download/); es wird von selbst gefunden, sonst seinen Ordner in den Einstellungen eintragen.
+- Ton- und Untertitelspuren: Die Ansicht «Spuren» (im Terminal `file-renamer tracks`) ordnet die Spuren vieler MKV-Dateien auf einmal um, entfernt Spuren und setzt Standard, Erzwungen, Sprache und Name. Du richtest die erste Datei ein; alle Dateien mit denselben Spuren folgen, andere bleiben unberührt. Oder du speicherst eine Vorlage mit Regeln nach Sprache («Deutsch zuerst, dann Englisch; deutsche Untertitel erzwungen») und wendest sie auf ganze Staffeln an, auch wenn einzelne Folgen andere Spuren haben. Ändern sich nur Markierungen, Sprache oder Name, werden die Dateien an Ort und Stelle angepasst. Ändert sich die Reihenfolge, wird jede Datei neu geschrieben und das Original kommt in den Papierkorb (oder bleibt, wenn ein Zielordner gewählt ist). Nötig ist [MKVToolNix](https://mkvtoolnix.download/); es wird von selbst gefunden, sonst seinen Ordner in den Einstellungen eintragen.
 - Platzhalter erklären sich: Fährst du mit der Maus über einen Platzhalter unter der Namensvorlage, steht dort, wofür er steht
 - Updates in den Einstellungen: «Nach Updates suchen» fragt die Release-Seite ab; ein Klick lädt die neue Version, prüft ihre Signatur und startet neu (siehe [Updates](#updates))
 - Bricht ein Durchgang ab, bleibt das bereits Umbenannte im Verlauf und lässt sich rückgängig machen
@@ -127,6 +127,13 @@ file-renamer tracks "D:\Serien\Dark\Staffel 1" --order 2,1,4,3 --default 2,4 --f
 ```
 
 Tauscht die beiden Tonspuren und die beiden Untertitel, macht Spur 2 und 4 zum Standard, nimmt allen Untertiteln «Erzwungen» weg und entfernt Spur 5, in allen Dateien mit denselben Spuren. Die genannten Spuren tauschen nur die Plätze, die sie schon hatten; die Bildspur bleibt vorne. `--lang 2=de` und `--name 2=Deutsch` setzen Sprache und Name, `--output` schreibt die geänderten Dateien in einen anderen Ordner und lässt die Originale stehen.
+
+```bash
+file-renamer presets save "Deutsch zuerst" --audio de+default,en --subtitles de~forced+forced,de --other-subtitles drop
+file-renamer tracks "D:\Serien" --recursive --preset "Deutsch zuerst"
+```
+
+Eine Vorlage ordnet nach Sprache statt nach Position und passt deshalb auch zu Dateien, deren Spuren etwas abweichen. Jede Regel lautet `SPRACHE[~NAME]` mit `+default`, `+forced` oder `+drop`: `de` nimmt auch `de-CH` und `ger`, `~forced` nur Spuren, deren Name «forced» enthält, `*~Kommentar+drop` entfernt jede Kommentarspur. Die Spuren kommen in der Reihenfolge der Regeln; `--other-audio` und `--other-subtitles` (`keep` oder `drop`) entscheiden über den Rest. Eine Regel, die nichts findet, wird übersprungen und angezeigt. `presets list` zeigt die gespeicherten Vorlagen, `presets remove NAME` löscht eine. Die App nutzt dieselben Vorlagen (Ansicht «Spuren», «Nach Vorlage»).
 
 ```bash
 file-renamer undo

@@ -262,6 +262,7 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .trk-panel { margin: 0 24px 12px; padding: 12px 14px 8px; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; }
 .trk-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 .trk-head h2 { overflow-wrap: anywhere; }
+.trk-save-preset { margin-left: auto; align-self: center; }
 .trk-head .warn { color: var(--ink); font-weight: 500; }
 .trk-list { list-style: none; margin: 8px 0 0; padding: 0; }
 .trk-item {
@@ -287,6 +288,42 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .trk-item.dropped .trk-kind span { text-decoration: line-through; color: var(--slate); }
 .trk-item.dropped .trk-what .sub { color: var(--bad); }
 .trk-item.dropped input[type="text"], .trk-item.dropped .trk-flags { opacity: 0.4; }
+/* How the tracks are arranged: by hand on a model file, or by a preset's rules. */
+.trk-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 0; margin: 0 24px 12px; }
+.trk-mode {
+  font: inherit; font-weight: 500; color: var(--slate); background: var(--sheet); cursor: pointer;
+  border: 1px solid var(--line); height: 32px; padding: 0 14px;
+}
+.trk-mode:first-child { border-radius: 6px 0 0 6px; }
+.trk-mode + .trk-mode { border-left: 0; border-radius: 0 6px 6px 0; }
+.trk-mode:hover { color: var(--ink); }
+.trk-mode[aria-checked="true"] { color: var(--paper); background: var(--ink); border-color: var(--ink); }
+.trk-mode:disabled { cursor: default; }
+#trk-mode-help { margin-left: 14px; }
+.trk-preset-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.trk-preset-bar .spacer { flex: 1; }
+.trk-preset-bar select { height: 30px; min-width: 200px; font-weight: 600; }
+#trk-preset-none { margin: 10px 0 4px; max-width: 70ch; }
+.trk-preset-name { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; font-size: 12px; font-weight: 500; color: var(--slate); }
+.trk-preset-name input { height: 30px; width: min(340px, 100%); font-size: 13.5px; }
+.trk-rule-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(660px, 1fr)); gap: 4px 32px; }
+.trk-rule-col h3 { margin: 12px 0 2px; font-size: 13px; font-weight: 600; }
+.trk-rule-col > .help { padding: 7px 0; border-top: 1px solid var(--line-soft); }
+.trk-rules { list-style: none; margin: 0; padding: 0; }
+.trk-rule {
+  display: grid; grid-template-columns: 22px 72px minmax(110px, 240px) auto 1fr;
+  gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line-soft);
+}
+.trk-rule-num { font: 500 14px var(--mono); font-variant-numeric: tabular-nums; color: var(--slate); }
+.trk-rule input[type="text"] { height: 30px; font-size: 13px; width: 100%; }
+.trk-rule .trk-flags { gap: 10px; }
+.trk-rule .trk-move { justify-self: end; }
+.trk-rule.dropped .trk-lang, .trk-rule.dropped .trk-contains { text-decoration: line-through; color: var(--bad); }
+.trk-rule-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 0 2px; border-top: 1px solid var(--line-soft); }
+.trk-others { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--slate); margin-left: auto; }
+.trk-others select { height: 28px; font-size: 13px; }
+#trk-preset-edit > .help { margin: 10px 0 4px; max-width: 90ch; font-size: 12.5px; }
+.trk-missing-rule { color: var(--ink); }
 #trk-output { max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
 #view-tracks .table-wrap { min-height: 160px; }
 #trk-after { padding-top: 12px; }
@@ -318,7 +355,11 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
   .controls .field { width: 100%; }
   .table-wrap { margin: 0 12px; min-height: 320px; }
   .rules { margin: 0 12px 10px; }
-  .trk-panel, .trk-missing { margin-left: 12px; margin-right: 12px; }
+  .trk-panel, .trk-missing, .trk-modes { margin-left: 12px; margin-right: 12px; }
+  .trk-rule-cols { grid-template-columns: 1fr; }
+  .trk-rule { grid-template-columns: 22px 64px 1fr auto; }
+  .trk-rule .trk-flags { grid-column: 2 / 4; }
+  #trk-mode-help { margin: 6px 0 0; flex-basis: 100%; }
   .trk-item { grid-template-columns: 40px 56px 1fr; }
   .trk-item input[type="text"], .trk-flags { grid-column: 3; }
   .actionbar { padding: 10px 12px 14px; }

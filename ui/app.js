@@ -47,8 +47,10 @@ const state = {
   // MKV files whose tracks are rearranged: rows of { path, state, tracks, outcome, percent, error };
   // state is reading, ready, different, failed, working or done. The model is the file the
   // layout is arranged on; the layout lists its tracks in their new order. Tools: undefined
-  // until asked, then null or [folder, version].
-  tracks: { rows: [], model: null, layout: [], output: null, busy: false, tools: undefined },
+  // until asked, then null or [folder, version]. Mode is hand (arranged on the model) or
+  // preset (each file arranged on its own by the rules of the preset at index `preset` among
+  // the saved ones); a row then carries the preset's plan for it, or planError.
+  tracks: { rows: [], model: null, layout: [], output: null, busy: false, tools: undefined, mode: 'hand', preset: 0 },
   // The search for a newer version: what is running, what was found.
   update: { busy: null, found: null, error: null, checked: false },
   // Groups whose list of missing episodes is unfolded.
@@ -231,6 +233,7 @@ function bind() {
     const box = state.tracks;
     if (box.busy) return;
     Object.assign(box, { rows: [], model: null, layout: [] });
+    renderTrackLanguages();
     renderTracks();
   });
   $('trk-reset').addEventListener('click', () => {
@@ -239,6 +242,43 @@ function bind() {
     renderTracks();
   });
   $('trk-go').addEventListener('click', applyTracks);
+  document.querySelectorAll('.trk-mode').forEach((button) =>
+    button.addEventListener('click', () => {
+      if (state.tracks.busy) return;
+      state.tracks.mode = button.dataset.mode;
+      if (state.tracks.mode === 'preset') replan();
+      renderTracks();
+    }),
+  );
+  $('trk-preset').addEventListener('change', () => {
+    state.tracks.preset = Number($('trk-preset').value);
+    replan();
+    renderTracks();
+  });
+  $('trk-preset-new').addEventListener('click', () => addPreset({ name: t('trk.preset_untitled'), audio: [], subtitles: [], other_audio: 'keep', other_subtitles: 'keep' }));
+  $('trk-save-preset').addEventListener('click', () => $('trk-preset-from').click());
+  $('trk-preset-from').addEventListener('click', async () => {
+    const { model, layout } = state.tracks;
+    if (!model) return;
+    const preset = await invoke('tracks_preset_from', { name: t('trk.preset_untitled'), model: model.tracks, layout });
+    addPreset(preset);
+  });
+  $('trk-preset-delete').addEventListener('click', () => {
+    const list = presets();
+    const gone = list[state.tracks.preset];
+    if (!gone || state.tracks.busy) return;
+    list.splice(state.tracks.preset, 1);
+    state.tracks.preset = Math.max(0, state.tracks.preset - 1);
+    presetsChanged(true);
+    toast(t('trk.preset_deleted', { name: gone.name }));
+  });
+  $('trk-preset-name').addEventListener('input', () => {
+    const preset = currentPreset();
+    if (!preset) return;
+    preset.name = $('trk-preset-name').value;
+    $('trk-preset').options[$('trk-preset').selectedIndex].textContent = preset.name.trim() || t('trk.preset_untitled');
+    presetsChanged(false);
+  });
   $('trk-rename').addEventListener('click', () => {
     const files = state.tracks.rows.filter((row) => row.state === 'done').map((row) => row.target);
     show(MODES.includes(state.settings.last_view) ? state.settings.last_view : 'movie');
@@ -772,8 +812,214 @@ async function readTracks(rows) {
       Object.assign(row, { state: 'failed', error: String(error) });
     }
     classify(row);
+    await planRow(row, currentPreset());
+    renderTrackLanguages();
     renderTracks();
   }
+}
+
+// ---------- Track presets ----------
+
+const presets = () => (state.settings.track_presets ||= []);
+const currentPreset = () => presets()[state.tracks.preset] || null;
+// Whether a row can be arranged: its tracks are read and it is not done or failed.
+const arrangeable = (row) => row.tracks && (row.state === 'ready' || row.state === 'different');
+
+function addPreset(preset) {
+  presets().push(preset);
+  state.tracks.preset = presets().length - 1;
+  state.tracks.mode = 'preset';
+  presetsChanged(true);
+  $('trk-preset-name').focus();
+  $('trk-preset-name').select();
+}
+
+let presetSave = null;
+let planRun = 0;
+
+// Saves the presets shortly after the last change and arranges the files anew.
+function presetsChanged(redraw) {
+  clearTimeout(presetSave);
+  presetSave = setTimeout(() => saveSettings(true), 400);
+  replan();
+  if (redraw) renderTracks();
+}
+
+async function planRow(row, preset) {
+  if (!preset || !arrangeable(row)) {
+    row.plan = row.planError = null;
+    return;
+  }
+  try {
+    row.plan = await invoke('tracks_plan', { tracks: row.tracks, preset });
+    row.planError = null;
+  } catch (error) {
+    row.plan = null;
+    row.planError = String(error);
+  }
+}
+
+// How the current preset arranges each file. A newer run makes an older one stop.
+async function replan() {
+  const run = ++planRun;
+  const preset = currentPreset() && structuredClone(currentPreset());
+  for (const row of state.tracks.rows) {
+    await planRow(row, preset);
+    if (run !== planRun) return;
+  }
+  renderTracks();
+}
+
+// The languages of the files read so far, offered in the rules' language fields.
+function renderTrackLanguages() {
+  const seen = new Set(['de', 'en', 'fr', 'it', 'es', 'ja']);
+  for (const row of state.tracks.rows) for (const track of row.tracks || []) if (track.kind !== 'video' && track.language !== 'und') seen.add(track.language);
+  $('trk-langs').replaceChildren(...[...seen].sort().map((language) => Object.assign(el('option'), { value: language })));
+}
+
+function renderTrackRules(kind) {
+  const preset = currentPreset();
+  const busy = state.tracks.busy;
+  const rules = preset[kind];
+  const box = $(`trk-rules-${kind}`);
+  box.replaceChildren();
+  box.append(el('h3', '', t(`trk.rules.${kind}`)));
+  const list = el('ol', 'trk-rules');
+  rules.forEach((rule, index) => {
+    const li = el('li', `trk-rule${rule.drop ? ' dropped' : ''}`);
+    li.append(el('span', 'trk-rule-num', String(index + 1)));
+    const text = (key, cls) => {
+      const input = el('input', cls);
+      input.type = 'text';
+      input.spellcheck = false;
+      input.value = rule[key];
+      input.placeholder = t(key === 'language' ? 'trk.rule_lang_any' : 'trk.rule_contains');
+      input.ariaLabel = t(key === 'language' ? 'trk.rule_lang' : 'trk.rule_contains');
+      input.disabled = busy;
+      if (key === 'language') input.setAttribute('list', 'trk-langs');
+      input.addEventListener('input', () => {
+        rule[key] = input.value.trim();
+        presetsChanged(false);
+      });
+      return input;
+    };
+    li.append(text('language', 'trk-lang'), text('contains', 'trk-contains'));
+    const flags = el('div', 'trk-flags');
+    const flag = (key, label) => {
+      const wrap = el('label', 'check');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = rule[key];
+      box.disabled = busy;
+      box.addEventListener('change', () => {
+        rule[key] = box.checked;
+        // One rule gives the default mark.
+        if (key === 'default' && box.checked) rules.forEach((other) => other !== rule && (other.default = false));
+        presetsChanged(true);
+      });
+      wrap.append(box, el('span', '', t(label)));
+      return wrap;
+    };
+    flags.append(flag('default', 'trk.default'));
+    if (kind === 'subtitles') flags.append(flag('forced', 'trk.forced'));
+    flags.append(flag('drop', 'trk.rule_drop'));
+    li.append(flags);
+    const tools = el('div', 'trk-move');
+    const button = (label, title, disabled, act) => {
+      const b = el('button', 'x', label);
+      b.type = 'button';
+      b.title = b.ariaLabel = t(title);
+      b.disabled = busy || disabled;
+      b.addEventListener('click', act);
+      return b;
+    };
+    const move = (by) => () => {
+      [rules[index], rules[index + by]] = [rules[index + by], rules[index]];
+      presetsChanged(true);
+    };
+    tools.append(
+      button('\u2191', 'trk.up', index === 0, move(-1)),
+      button('\u2193', 'trk.down', index === rules.length - 1, move(1)),
+      button('\u00d7', 'trk.rule_remove', false, () => {
+        rules.splice(index, 1);
+        presetsChanged(true);
+      }),
+    );
+    li.append(tools);
+    list.append(li);
+  });
+  if (rules.length) box.append(list);
+  else box.append(el('p', 'help', t('trk.rules_empty')));
+
+  const foot = el('div', 'trk-rule-foot');
+  const add = el('button', 'btn small', t('trk.rule_add'));
+  add.type = 'button';
+  add.disabled = busy;
+  add.addEventListener('click', () => {
+    rules.push({ language: '', contains: '', default: false, forced: false, drop: false });
+    presetsChanged(true);
+    box.querySelector('.trk-rule:last-child .trk-lang')?.focus();
+  });
+  const others = el('label', 'trk-others');
+  const key = kind === 'audio' ? 'other_audio' : 'other_subtitles';
+  const select = el('select');
+  select.disabled = busy;
+  for (const value of ['keep', 'drop']) select.append(Object.assign(el('option', '', t(`trk.others_${value}`)), { value }));
+  select.value = preset[key];
+  select.addEventListener('change', () => {
+    preset[key] = select.value;
+    presetsChanged(false);
+  });
+  others.append(el('span', '', t(`trk.others.${kind}`)), select);
+  foot.append(add, others);
+  box.append(foot);
+}
+
+function renderPresets() {
+  const box = state.tracks;
+  const list = presets();
+  if (box.preset >= list.length) box.preset = Math.max(0, list.length - 1);
+  const preset = currentPreset();
+  const select = $('trk-preset');
+  select.replaceChildren(...list.map((p, i) => Object.assign(el('option', '', p.name.trim() || t('trk.preset_untitled')), { value: String(i) })));
+  select.value = String(box.preset);
+  select.hidden = !preset;
+  select.disabled = box.busy;
+  $('trk-preset-delete').hidden = !preset;
+  $('trk-preset-delete').disabled = box.busy;
+  $('trk-preset-new').disabled = box.busy;
+  $('trk-preset-from').disabled = box.busy || !box.model;
+  $('trk-preset-from').title = box.model ? '' : t('trk.preset_from_none');
+  $('trk-preset-none').hidden = !!preset;
+  $('trk-preset-edit').hidden = !preset;
+  if (!preset) return;
+  const name = $('trk-preset-name');
+  if (document.activeElement !== name) name.value = preset.name;
+  name.disabled = box.busy;
+  // Redrawing the rules while one of their fields is being typed in would take the focus away.
+  const typing = document.activeElement?.closest?.('.trk-rule-col') && document.activeElement.type === 'text';
+  if (!typing) {
+    renderTrackRules('audio');
+    renderTrackRules('subtitles');
+  }
+}
+
+// What the plan does to a file, in a few words per kind.
+function planLines(row) {
+  const { plan, tracks } = row;
+  const lines = [];
+  for (const kind of ['audio', 'subtitles']) {
+    const kept = plan.layout
+      .filter((w) => w.keep)
+      .map((w) => [w, tracks.find((x) => x.id === w.id)])
+      .filter(([, x]) => x && x.kind === kind)
+      .map(([w]) => {
+        const marks = [w.default && t('trk.mark_default'), w.forced && t('trk.mark_forced')].filter(Boolean);
+        return marks.length ? `${w.language} (${marks.join(', ')})` : w.language;
+      });
+    if (tracks.some((x) => x.kind === kind)) lines.push(t(`trk.plan_${kind}`, { list: kept.join(', ') || t('trk.plan_none') }));
+  }
+  return lines;
 }
 
 function classify(row) {
@@ -825,15 +1071,19 @@ function trackProgress(progress) {
 // Changes the files one after the other, so that each row shows how it went.
 async function applyTracks() {
   const box = state.tracks;
-  if (box.busy || !box.model) return;
+  const byPreset = box.mode === 'preset';
+  const preset = byPreset && currentPreset() && structuredClone(currentPreset());
+  if (box.busy || (byPreset ? !preset : !box.model)) return;
   box.busy = true;
   const layout = box.layout.map((w) => ({ ...w, language: w.language.trim(), name: w.name.trim() }));
   for (const row of box.rows) {
-    if (row.state !== 'ready') continue;
+    if (byPreset ? !(arrangeable(row) && row.plan?.changes) : row.state !== 'ready') continue;
     Object.assign(row, { state: 'working', percent: null });
     renderTracks();
     try {
-      const outcome = await invoke('tracks_apply', { path: row.path, model: box.model.tracks, layout, output: box.output });
+      const outcome = byPreset
+        ? await invoke('tracks_apply_preset', { path: row.path, preset, output: box.output })
+        : await invoke('tracks_apply', { path: row.path, model: box.model.tracks, layout, output: box.output });
       const target = box.output ? `${box.output}/${baseName(row.path)}` : row.path;
       Object.assign(row, { state: 'done', outcome, target, error: null });
     } catch (error) {
@@ -951,6 +1201,13 @@ function renderTrackList() {
 
 function renderTrackSummary() {
   const box = state.tracks;
+  if (box.mode === 'preset') {
+    const open = box.rows.filter((row) => arrangeable(row) && row.plan?.changes).length;
+    $('trk-go').disabled = box.busy || open === 0;
+    $('trk-go').textContent = open === 0 ? t('trk.go_0') : open === 1 ? t('trk.go_1') : t('trk.go', { n: open });
+    $('trk-reset').hidden = true;
+    return;
+  }
   const changes = layoutChanges();
   $('trk-how').textContent = !changes ? t('trk.how_same') : needsRemux() ? t('trk.how_remux') : t('trk.how_edit');
   $('trk-how').classList.toggle('warn', changes && needsRemux());
@@ -959,6 +1216,7 @@ function renderTrackSummary() {
   $('trk-go').textContent = open === 0 ? t('trk.go_0') : open === 1 ? t('trk.go_1') : t('trk.go', { n: open });
   $('trk-reset').hidden = !changes;
   $('trk-reset').disabled = box.busy;
+  $('trk-save-preset').disabled = box.busy;
 }
 
 function renderTracks() {
@@ -973,8 +1231,16 @@ function renderTracks() {
   button.title = output ? `${output}\n${t('output.reset')}: Shift` : '';
   button.disabled = busy;
   $('trk-clear').disabled = busy;
-  $('trk-panel').hidden = !model;
-  if (model) {
+  const byPreset = box.mode === 'preset';
+  document.querySelectorAll('.trk-mode').forEach((b) => {
+    b.setAttribute('aria-checked', String(b.dataset.mode === box.mode));
+    b.disabled = busy;
+  });
+  $('trk-mode-help').textContent = t(byPreset ? 'trk.mode_preset_help' : 'trk.mode_hand_help');
+  $('trk-presets').hidden = !byPreset;
+  if (byPreset) renderPresets();
+  $('trk-panel').hidden = !model || byPreset;
+  if (model && !byPreset) {
     $('trk-model').textContent = t('trk.model', { name: baseName(model.path) });
     renderTrackList();
   }
@@ -986,13 +1252,29 @@ function renderTracks() {
   const body = $('trk-rows');
   body.replaceChildren();
   for (const row of rows) {
-    const tr = el('tr', row.state === 'failed' || row.state === 'different' ? 'row-no_match' : '');
+    const tr = el('tr', row.state === 'failed' || (row.state === 'different' && !byPreset) ? 'row-no_match' : '');
     const name = el('td');
     name.append(el('div', 'name', baseName(row.path)), el('div', 'sub', dirName(row.path)));
     tr.append(name);
     const result = el('td');
     if (row.state === 'reading') result.append(el('span', 'sub', t('trk.reading')));
-    else if (row.state === 'ready') result.append(el('span', 'sub', model && row.path === model.path ? t('trk.is_model') : t('trk.ready')));
+    else if (byPreset && arrangeable(row)) {
+      if (row.planError) {
+        tr.className = 'row-no_match';
+        result.append(el('div', 'reason', trackReason(row.planError)));
+      } else if (!row.plan) {
+        if (currentPreset()) result.append(el('span', 'sub', t('trk.reading')));
+      }
+      else if (!row.plan.changes) result.append(el('span', 'sub', t('trk.plan_same')));
+      else {
+        const dropped = row.plan.layout.filter((w) => !w.keep).length;
+        const lines = planLines(row);
+        for (const line of lines) result.append(el('div', 'name', line));
+        const notes = [dropped && t('trk.plan_dropped', { n: dropped }), row.plan.remux && t('trk.plan_remux')].filter(Boolean);
+        if (notes.length) result.append(el('div', 'sub', notes.join(', ')));
+      }
+      if (row.plan?.missing.length) result.append(el('div', 'sub trk-missing-rule', t('trk.plan_missing', { list: row.plan.missing.map((m) => m.rule).join(', ') })));
+    } else if (row.state === 'ready') result.append(el('span', 'sub', model && row.path === model.path ? t('trk.is_model') : t('trk.ready')));
     else if (row.state === 'working') result.append(el('span', 'sub', row.percent == null ? t('trk.working') : t('trk.writing', { n: row.percent })));
     else if (row.state === 'done') result.append(el('div', 'name', t(`trk.done.${row.outcome}`)));
     else {

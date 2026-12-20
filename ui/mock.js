@@ -50,6 +50,15 @@
     action: 'move',
     on_conflict: 'skip',
     templates: { series: '{n}/Staffel {s:02}/{n} - {S00E00} - {t}' },
+    track_presets: params.has('nopresets') ? [] : [
+      {
+        name: 'Deutsch zuerst',
+        audio: [{ language: 'de', contains: '', default: true, forced: false, drop: false }, { language: 'en', contains: '', default: false, forced: false, drop: false }, { language: '', contains: 'Kommentar', default: false, forced: false, drop: true }],
+        subtitles: [{ language: 'de', contains: 'Forced', default: false, forced: true, drop: false }, { language: 'de', contains: '', default: false, forced: false, drop: false }],
+        other_audio: 'keep',
+        other_subtitles: 'drop',
+      },
+    ],
     watches: [
       { folder: 'D:\\Downloads\\Filme', mode: 'movie', output: 'E:\\Mediathek\\Filme', action: 'hardlink', enabled: true },
       { folder: 'D:\\Downloads\\Serien', mode: 'series', output: null, action: 'move', enabled: true },
@@ -170,9 +179,39 @@
         t(5, 'subtitles', 'SubRip/SRT', 'de'),
       ];
       if (a.path.endsWith('6.mkv')) list.pop();
+      if (a.path.endsWith('3.mkv')) list.splice(3, 0, t(6, 'audio', 'AC-3', 'de', { channels: 2, name: 'Kommentar' }));
+      if (a.path.endsWith('5.mkv')) list.splice(2, 1);
       return list;
     },
     tracks_apply: (a) => new Promise((resolve) => setTimeout(() => resolve('remuxed'), 400)),
+    tracks_apply_preset: (a) => new Promise((resolve) => setTimeout(() => resolve('remuxed'), 400)),
+    // A rough copy of the core's arrangement, enough to look at.
+    tracks_plan: (a) => {
+      const { tracks, preset } = a;
+      const missing = [];
+      const layout = [];
+      for (const kind of ['video', 'audio', 'subtitles']) {
+        const rules = kind === 'video' ? [] : preset[kind];
+        const others = kind === 'audio' ? preset.other_audio : preset.other_subtitles;
+        const fits = (r, x) => (!r.language || x.language.startsWith(r.language)) && (!r.contains || x.name.toLowerCase().includes(r.contains.toLowerCase()));
+        const of = tracks.filter((x) => x.kind === kind).map((x) => {
+          const cands = rules.map((r, i) => [r, i]).filter(([r]) => fits(r, x)).sort(([a, i], [b, j]) => (!a.contains - !b.contains) || i - j);
+          return { x, pick: cands.length ? cands[0][1] : null };
+        });
+        rules.forEach((r, i) => { if (!r.drop && !of.some((o) => o.pick === i)) missing.push({ kind, rule: (r.language || '*') + (r.contains ? `~${r.contains}` : '') }); });
+        of.sort((a, b) => (a.pick ?? 99) - (b.pick ?? 99));
+        const def = of.find((o) => o.pick != null && rules[o.pick].default && !rules[o.pick].drop);
+        for (const o of of) {
+          const r = o.pick != null ? rules[o.pick] : null;
+          const keep = r ? !r.drop : others === 'keep';
+          layout.push({ id: o.x.id, keep, default: def ? o === def : o.x.default, forced: o.x.forced || !!(r && r.forced), language: o.x.language, name: o.x.name });
+        }
+      }
+      const remux = layout.some((w, i) => !w.keep || w.id !== tracks[i].id);
+      const changes = remux || layout.some((w) => { const x = tracks.find((y) => y.id === w.id); return x.default !== w.default || x.forced !== w.forced; });
+      return { layout, missing, changes, remux };
+    },
+    tracks_preset_from: (a) => ({ name: a.name, audio: [{ language: 'de', contains: '', default: true, forced: false, drop: false }, { language: 'en', contains: '', default: false, forced: false, drop: false }], subtitles: [{ language: 'de', contains: 'Forced', default: false, forced: true, drop: false }, { language: 'de', contains: '', default: false, forced: false, drop: false }], other_audio: 'keep', other_subtitles: 'drop' }),
     archives_find: () => [`${dir}/Dark.S01E05.part1.rar`, `${dir}/Musik.zip`, `${dir}/Geheim.7z`],
     archive_extract: (a) =>
       new Promise((resolve, reject) =>

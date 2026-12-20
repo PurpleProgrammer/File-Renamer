@@ -396,13 +396,65 @@ pub fn apply(
     layout: &[Wanted],
     output: Option<&Path>,
     without_trash: bool,
-    mut progress: impl FnMut(u8),
+    progress: impl FnMut(u8),
 ) -> Result<Outcome, String> {
     check_layout(model, layout)?;
     let tracks = read(tools, path)?;
     if !same_tracks(model, &tracks) {
         return Err("different_tracks".into());
     }
+    write(
+        tools,
+        path,
+        &tracks,
+        layout,
+        output,
+        without_trash,
+        progress,
+    )
+}
+
+/// Brings one file to the arrangement a preset asks for. Each file is
+/// arranged on its own, so the files need not hold the same tracks.
+///
+/// Fails like [`apply`], and with `no_audio_left`.
+pub fn apply_preset(
+    tools: &Tools,
+    path: &Path,
+    preset: &crate::track_presets::Preset,
+    output: Option<&Path>,
+    without_trash: bool,
+    progress: impl FnMut(u8),
+) -> Result<Outcome, String> {
+    let tracks = read(tools, path)?;
+    let plan = preset.plan(&tracks)?;
+    check_layout(&tracks, &plan.layout)?;
+    write(
+        tools,
+        path,
+        &tracks,
+        &plan.layout,
+        output,
+        without_trash,
+        progress,
+    )
+}
+
+/// Whether `layout` changes anything about `tracks`.
+pub fn changes(tracks: &[Track], layout: &[Wanted]) -> bool {
+    needs_remux(tracks, layout) || !edit_args(tracks, layout).is_empty()
+}
+
+/// Brings a file whose tracks are `tracks` to `layout`.
+fn write(
+    tools: &Tools,
+    path: &Path,
+    tracks: &[Track],
+    layout: &[Wanted],
+    output: Option<&Path>,
+    without_trash: bool,
+    mut progress: impl FnMut(u8),
+) -> Result<Outcome, String> {
     let file_name = path.file_name().ok_or("bad_path")?;
     let target = output.map(|dir| dir.join(file_name));
     if let Some(target) = &target {
@@ -411,8 +463,8 @@ pub fn apply(
         }
     }
 
-    if !needs_remux(&tracks, layout) {
-        let edits = edit_args(&tracks, layout);
+    if !needs_remux(tracks, layout) {
+        let edits = edit_args(tracks, layout);
         let edit_in = match &target {
             None if edits.is_empty() => return Ok(Outcome::Unchanged),
             None => path.to_path_buf(),
@@ -440,7 +492,7 @@ pub fn apply(
     if part.exists() {
         std::fs::remove_file(&part).map_err(|e| e.to_string())?;
     }
-    let args = remux_args(path, &part, layout, &tracks);
+    let args = remux_args(path, &part, layout, tracks);
     if let Err(e) = run(&tools.mkvmerge, &args, &mut progress) {
         let _ = std::fs::remove_file(&part);
         return Err(e);

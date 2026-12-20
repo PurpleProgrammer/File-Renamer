@@ -12,6 +12,7 @@ use file_renamer_core::provider::{CachedHttp, Episode, Http as _, Source, UreqHt
 use file_renamer_core::releases;
 use file_renamer_core::settings::{self, Settings};
 use file_renamer_core::subtitles;
+use file_renamer_core::track_presets::{self, Preset};
 use file_renamer_core::tracks::{self, Outcome, Tools, Track, Wanted};
 use file_renamer_core::watch::{self, Pass, Watcher};
 use serde::Serialize;
@@ -246,6 +247,67 @@ async fn tracks_apply(
             &path,
             &model,
             &layout,
+            output.as_deref(),
+            without_trash,
+            |percent| {
+                if last != Some(percent) {
+                    last = Some(percent);
+                    let _ = app.emit(
+                        "tracks-progress",
+                        TrackProgress {
+                            path: path.clone(),
+                            percent,
+                        },
+                    );
+                }
+            },
+        )
+    })
+    .await?
+}
+
+/// How a preset would arrange a file with these tracks, and whether that
+/// changes anything and needs the file written anew.
+#[derive(Serialize)]
+struct PresetPlan {
+    #[serde(flatten)]
+    plan: track_presets::Plan,
+    changes: bool,
+    remux: bool,
+}
+
+#[tauri::command]
+fn tracks_plan(tracks: Vec<Track>, preset: Preset) -> Result<PresetPlan, String> {
+    let plan = preset.plan(&tracks)?;
+    Ok(PresetPlan {
+        changes: tracks::changes(&tracks, &plan.layout),
+        remux: tracks::needs_remux(&tracks, &plan.layout),
+        plan,
+    })
+}
+
+/// A preset that does to other files what the layout does to the model.
+#[tauri::command]
+fn tracks_preset_from(name: String, model: Vec<Track>, layout: Vec<Wanted>) -> Preset {
+    Preset::from_layout(&name, &model, &layout)
+}
+
+/// Brings one file to the arrangement of a preset; reports progress like `tracks_apply`.
+#[tauri::command]
+async fn tracks_apply_preset(
+    app: AppHandle,
+    path: PathBuf,
+    preset: Preset,
+    output: Option<PathBuf>,
+) -> Result<Outcome, String> {
+    blocking(move || {
+        let tools = track_tools()?;
+        let without_trash = settings::load().replace_without_trash;
+        let mut last = None;
+        tracks::apply_preset(
+            &tools,
+            &path,
+            &preset,
             output.as_deref(),
             without_trash,
             |percent| {
@@ -642,6 +704,9 @@ fn main() {
             tracks_find,
             tracks_read,
             tracks_apply,
+            tracks_plan,
+            tracks_preset_from,
+            tracks_apply_preset,
             update_check,
             update_install,
             open_releases
