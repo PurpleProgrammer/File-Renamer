@@ -32,6 +32,8 @@ pub struct Settings {
     pub background: bool,
     /// Ask the release page for a newer version when the app starts.
     pub check_updates: bool,
+    /// Offer test versions (pre-releases on GitHub) as updates too.
+    pub beta_updates: bool,
     /// Folders whose new files are renamed without being asked for.
     pub watches: Vec<Watch>,
     /// The key of the user's own application at AcoustID.org, for recognising
@@ -84,6 +86,7 @@ impl Default for Settings {
             templates: BTreeMap::new(),
             background: false,
             check_updates: false,
+            beta_updates: false,
             watches: Vec::new(),
             acoustid_key: String::new(),
             opensubtitles_key: String::new(),

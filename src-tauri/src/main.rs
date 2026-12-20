@@ -8,7 +8,8 @@ use file_renamer_core::archive;
 use file_renamer_core::checksum::{self, Algo, Check, Sum};
 use file_renamer_core::engine::{self, Item, Mode, Plan, Request};
 use file_renamer_core::history::{self, Action, ApplyReport, Entry, OnConflict, UndoReport};
-use file_renamer_core::provider::{CachedHttp, Episode, Source, UreqHttp};
+use file_renamer_core::provider::{CachedHttp, Episode, Http as _, Source, UreqHttp};
+use file_renamer_core::releases;
 use file_renamer_core::settings::{self, Settings};
 use file_renamer_core::subtitles;
 use file_renamer_core::tracks::{self, Outcome, Tools, Track, Wanted};
@@ -398,7 +399,12 @@ struct UpdateInfo {
     /// This copy cannot replace itself: a portable folder, or a Linux package
     /// that the system's package manager owns. The user downloads it instead.
     manual: bool,
+    /// The newer version is a test version.
+    beta: bool,
 }
+
+/// The page of the release that the last search with test versions found.
+type ReleasePage = Mutex<Option<String>>;
 
 /// Whether the updater can replace the running program.
 fn updates_itself() -> bool {
@@ -410,9 +416,15 @@ fn updates_itself() -> bool {
 }
 
 /// Asks the release page whether a newer version exists. Nothing is downloaded yet.
+/// With test versions switched on in the settings, pre-releases count too.
 #[tauri::command]
-async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Result<UpdateInfo, String> {
+async fn update_check(
+    app: AppHandle,
+    pending: State<'_, Pending>,
+    page: State<'_, ReleasePage>,
+) -> Result<UpdateInfo, String> {
     let mut builder = app.updater_builder();
+    let mut release_page = None;
     // For trying an update before it is published. The download is still only
     // accepted with the signature of the key built into the app.
     if let Some(url) = std::env::var("FILE_RENAMER_UPDATE_URL")
@@ -420,7 +432,18 @@ async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Result<Upd
         .and_then(|url| url.parse().ok())
     {
         builder = builder.endpoints(vec![url]).map_err(|e| e.to_string())?;
+    } else if settings::load().beta_updates {
+        let list = blocking(|| UreqHttp::default().get(releases::LIST, None))
+            .await?
+            .map_err(|e| e.to_string())?;
+        let newest = releases::newest(&list, true).ok_or("update_no_release")?;
+        let url: tauri::Url = newest.updater_url.parse().map_err(|e| format!("{e}"))?;
+        builder = builder.endpoints(vec![url]).map_err(|e| e.to_string())?;
+        release_page = Some(newest.page);
     }
+    // A test version is replaced by the full release of the same number, and
+    // whoever switches test versions off again keeps theirs until a newer
+    // full release comes: the updater only ever goes up.
     let updater = builder.build().map_err(|e| e.to_string())?;
     let found = updater.check().await.map_err(|e| e.to_string())?;
     let info = UpdateInfo {
@@ -431,9 +454,15 @@ async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Result<Upd
             .and_then(|update| update.body.clone())
             .unwrap_or_default(),
         manual: !updates_itself(),
+        beta: found
+            .as_ref()
+            .is_some_and(|update| releases::is_beta(&update.version)),
     };
     if let Ok(mut pending) = pending.lock() {
         *pending = found;
+    }
+    if let Ok(mut page) = page.lock() {
+        *page = release_page;
     }
     Ok(info)
 }
@@ -471,10 +500,12 @@ async fn update_install(app: AppHandle, pending: State<'_, Pending>) -> Result<(
     app.restart()
 }
 
-/// Opens the page with the downloads in the browser.
+/// Opens the page with the downloads in the browser: the release that the
+/// last search found, or else the latest full release.
 #[tauri::command]
-fn open_releases() -> Result<(), String> {
-    shell::open_url(RELEASES)
+fn open_releases(page: State<'_, ReleasePage>) -> Result<(), String> {
+    let found = page.lock().ok().and_then(|page| page.clone());
+    shell::open_url(found.as_deref().unwrap_or(RELEASES))
 }
 
 const RELEASES: &str = "https://github.com/PurpleProgrammer/File-Renamer/releases/latest";
@@ -616,6 +647,7 @@ fn main() {
             open_releases
         ])
         .manage(Pending::default())
+        .manage(ReleasePage::default())
         .manage(Arc::new(SubtitleSession::default()))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {

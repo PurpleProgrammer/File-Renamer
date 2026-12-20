@@ -161,6 +161,7 @@ In den Einstellungen sucht «Nach Updates suchen» nach einer neueren Version. G
 - Windows (mit `setup.exe` oder `.msi` installiert), macOS und das AppImage unter Linux aktualisieren sich selbst.
 - Die portable Version und Linux-Pakete (`.deb`, `.rpm`) zeigen nur an, dass es eine neue Version gibt, und öffnen die Release-Seite. Portabel: neues ZIP entpacken und den Ordner `data` übernehmen.
 - Versionen vor 0.6 kennen die Update-Funktion nicht; dort einmal von Hand auf 0.6 oder neuer wechseln.
+- «Beta-Versionen anbieten» bietet auch Testversionen an (Vorabversionen auf GitHub). Erscheint die fertige Version mit derselben Nummer, ersetzt sie die Beta. Schaltest du es wieder aus, behältst du die Beta, bis eine neuere fertige Version erscheint.
 
 ## Selbst bauen
 
@@ -178,7 +179,7 @@ cargo build --release -p file-renamer-cli
 npx @tauri-apps/cli@2 build
 ```
 
-Die Installer liegen danach unter `target/release/bundle`. Weil sich die App selbst aktualisieren kann, verlangt dieser Schritt den Signierschlüssel in `TAURI_SIGNING_PRIVATE_KEY`; ohne ihn baut `npx @tauri-apps/cli@2 build --no-bundle` das Programm ohne Installer. Auf GitHub baut der Workflow „Installers“ sie für Windows, macOS und Linux, sobald ein Tag wie `v0.1.0` gepusht wird.
+Die Installer liegen danach unter `target/release/bundle`. Weil sich die App selbst aktualisieren kann, verlangt dieser Schritt den Signierschlüssel in `TAURI_SIGNING_PRIVATE_KEY`; ohne ihn baut `npx @tauri-apps/cli@2 build --no-bundle` das Programm ohne Installer. Auf GitHub baut der Workflow „Installers“ sie für Windows, macOS und Linux, sobald ein Tag wie `v0.1.0` gepusht wird. Von Hand auf einem Branch mit einer Beta-Nummer wie `0.8.0-beta.1` gestartet, veröffentlicht er diesen Branch stattdessen als Beta (Vorabversion).
 
 ## Aufbau
 
