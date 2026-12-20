@@ -413,6 +413,9 @@ const TEXTS = {
     'update.toast': 'Version {v} ist verfügbar. Installieren kannst du sie in den Einstellungen.',
     'update.at_start': 'Beim Start nach Updates suchen',
     'update.help': 'Die Suche fragt die Release-Seite von File Renamer auf GitHub ab. Installiert wird erst, wenn du es auslöst.',
+    'update.beta': 'Beta-Versionen anbieten',
+    'update.beta_help': 'Bietet auch Testversionen an, die noch nicht fertig geprüft sind. Kommt später die fertige Version mit derselben Nummer, wird sie dir als Update angeboten. Schaltest du das wieder aus, behältst du die Beta, bis eine neuere fertige Version erscheint.',
+    'update.found_beta': 'Das ist eine Beta-Version zum Testen.',
     'settings.home': 'Gespeichert in {path}',
   },
   en: {
@@ -828,6 +831,9 @@ const TEXTS = {
     'update.toast': 'Version {v} is available. You can install it in the settings.',
     'update.at_start': 'Check for updates at start',
     'update.help': 'The check asks the release page of File Renamer on GitHub. Nothing is installed until you start it.',
+    'update.beta': 'Offer beta versions',
+    'update.beta_help': 'Also offers test versions that are not fully checked yet. When the finished version with the same number comes out, it is offered as an update. If you switch this off again, you keep the beta until a newer finished version appears.',
+    'update.found_beta': 'This is a beta version for testing.',
     'settings.home': 'Stored in {path}',
   },
 };

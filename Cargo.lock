@@ -1265,6 +1265,7 @@ dependencies = [
  "md-5",
  "regex",
  "rusty-chromaprint",
+ "semver",
  "serde",
  "serde_json",
  "sevenz-rust2",

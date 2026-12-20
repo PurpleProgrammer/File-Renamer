@@ -184,7 +184,7 @@
           resolve([{ archive: a.path, folder, files, skipped: many ? [{ path: 'cover.jpg', reason: 'target_exists' }] : [] }, a.remove && !many]);
         }, 150),
       ),
-    update_check: () => ({ current: '0.7.0', version: params.get('update') === 'none' ? null : '0.8.0', notes: '', manual: params.get('update') === 'manual' }),
+    update_check: () => ({ current: '0.7.0', version: params.get('update') === 'none' ? null : params.get('update') === 'beta' ? '0.8.0-beta.1' : '0.8.0', notes: '', manual: params.get('update') === 'manual', beta: params.get('update') === 'beta' }),
     update_install: () => new Promise(() => {}),
     open_releases: () => null,
     watch_status: () => (settings.watches || []).map((w, i) => ({

@@ -268,6 +268,13 @@ function bind() {
     state.settings.check_updates = $('set-updates').checked;
     saveSettings(false);
   });
+  $('set-beta').addEventListener('change', async () => {
+    state.settings.beta_updates = $('set-beta').checked;
+    await saveSettings(false);
+    // What counts as newer has changed: look again right away.
+    state.update = { busy: null, found: null, error: null, checked: false };
+    checkUpdate(false);
+  });
   $('set-no-trash').addEventListener('change', () => {
     state.settings.replace_without_trash = $('set-no-trash').checked;
     saveSettings(false);
@@ -383,6 +390,7 @@ function show(view) {
     });
     $('set-no-trash').checked = !!state.settings.replace_without_trash;
     $('set-updates').checked = !!state.settings.check_updates;
+    $('set-beta').checked = !!state.settings.beta_updates;
     renderUpdate();
     renderBackground();
     renderWatches();
@@ -1053,8 +1061,8 @@ function renderUpdate() {
   let status = '';
   if (busy === 'check') status = t('update.checking');
   else if (busy === 'install') status = percent === null || percent === undefined ? t('update.loading') : t('update.loading_n', { n: percent });
-  else if (error) status = t('update.failed', { msg: /release JSON/.test(error) ? t('update.unreachable') : /signature/i.test(error) ? t('update.bad_signature') : error });
-  else if (found) status = t(found.manual ? 'update.found_manual' : 'update.found', { v: found.version, c: found.current });
+  else if (error) status = t('update.failed', { msg: /release JSON|update_no_release|http_|offline/.test(error) ? t('update.unreachable') : /signature/i.test(error) ? t('update.bad_signature') : error });
+  else if (found) status = t(found.manual ? 'update.found_manual' : 'update.found', { v: found.version, c: found.current }) + (found.beta ? ' ' + t('update.found_beta') : '');
   else if (checked) status = t('update.latest');
   $('update-status').textContent = status;
 }
