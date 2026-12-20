@@ -631,6 +631,21 @@ fn ui_error(line: String) {
     let _ = crash::note_ui_error(&line);
 }
 
+/// Opens one of the pages the interface points to. Only these, so that the
+/// window cannot open anything else.
+#[tauri::command]
+fn open_link(name: String) -> Result<(), String> {
+    let url = match name.as_str() {
+        "tmdb" => "https://www.themoviedb.org/settings/api",
+        "acoustid" => "https://acoustid.org/new-application",
+        "opensubtitles" => "https://www.opensubtitles.com/en/consumers",
+        "mkvtoolnix" => "https://mkvtoolnix.download/downloads.html",
+        "project" => "https://github.com/PurpleProgrammer/Renovo",
+        _ => return Err("unknown_link".into()),
+    };
+    shell::open_url(url)
+}
+
 const RELEASES: &str = "https://github.com/PurpleProgrammer/Renovo/releases/latest";
 
 /// Files and folders the app was started with, as the Explorer menu does.
@@ -776,7 +791,8 @@ fn main() {
             crash_seen,
             crash_send,
             crash_about,
-            ui_error
+            ui_error,
+            open_link
         ])
         .manage(Pending::default())
         .manage(ReleasePage::default())

@@ -133,7 +133,8 @@ async function start() {
   const given = await invoke('startup_paths');
   if (given.length) addPaths(given);
   if (state.settings.check_updates) checkUpdate(true);
-  offerCrashReport();
+  if (!state.settings.welcomed) openWelcome();
+  else offerCrashReport();
 }
 
 function dropZone() {
@@ -147,6 +148,7 @@ function dropZone() {
 
 function bind() {
   bindReport();
+  bindWelcome();
   document.querySelectorAll('.rail-item').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
   document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => pick(b.dataset.pick)));
 
@@ -2229,6 +2231,89 @@ async function undo(id) {
   }
   if (state.view === 'history') renderHistory();
   else refresh();
+}
+
+// ---------- Introduction ----------
+
+const welcome = { step: 0, steps: 4 };
+
+function openWelcome() {
+  welcome.step = 0;
+  $('welcome-ui').value = state.settings.ui_language || document.documentElement.lang || 'en';
+  $('welcome-tmdb').value = state.settings.tmdb_key || '';
+  $('welcome-acoustid').value = state.settings.acoustid_key || '';
+  renderWelcome();
+  $('welcome').showModal();
+}
+
+function renderWelcome() {
+  const { step, steps } = welcome;
+  document.querySelectorAll('.welcome-step').forEach((section) => {
+    section.hidden = Number(section.dataset.step) !== step;
+  });
+  document.querySelectorAll('.welcome-steps span').forEach((bar, i) => bar.classList.toggle('on', i <= step));
+  $('welcome-count').textContent = t('welcome.count', { n: step + 1, of: steps });
+  $('welcome-back').hidden = step === 0;
+  $('welcome-next').textContent = t(step === steps - 1 ? 'welcome.done' : 'welcome.next');
+  if (step === 3) renderWelcomeTools();
+}
+
+async function renderWelcomeTools() {
+  const tools = await askTools();
+  const status = $('welcome-mkv');
+  status.className = `welcome-status ${tools ? 'found' : 'missing'}`;
+  status.textContent = tools
+    ? t('settings.mkvtoolnix_found', { version: tools[1] || 'MKVToolNix', folder: tools[0] })
+    : t('welcome.mkv_missing');
+  $('welcome-mkv-get').hidden = !!tools;
+  $('welcome-mkv-again').hidden = !!tools;
+}
+
+// Finished or skipped: what was entered is kept, and the introduction does not come again.
+async function closeWelcome() {
+  Object.assign(state.settings, {
+    welcomed: true,
+    ui_language: $('welcome-ui').value,
+    tmdb_key: $('welcome-tmdb').value.trim(),
+    acoustid_key: $('welcome-acoustid').value.trim(),
+  });
+  await saveSettings();
+  $('welcome').close();
+}
+
+function bindWelcome() {
+  $('welcome-ui').addEventListener('change', () => {
+    setLanguage($('welcome-ui').value);
+    renderWelcome();
+  });
+  $('welcome-next').addEventListener('click', () => {
+    if (welcome.step === welcome.steps - 1) return closeWelcome();
+    welcome.step += 1;
+    renderWelcome();
+  });
+  $('welcome-back').addEventListener('click', () => {
+    welcome.step = Math.max(0, welcome.step - 1);
+    renderWelcome();
+  });
+  $('welcome-skip').addEventListener('click', closeWelcome);
+  // Esc closes it like skipping.
+  $('welcome').addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closeWelcome();
+  });
+  $('welcome').addEventListener('close', () => {
+    nameTray();
+    buildRuleMenu();
+    show(state.view);
+    offerCrashReport();
+  });
+  $('welcome-mkv-again').addEventListener('click', () => {
+    state.tracks.tools = undefined;
+    renderWelcomeTools();
+  });
+  document.querySelectorAll('[data-link]').forEach((button) =>
+    button.addEventListener('click', () => invoke('open_link', { name: button.dataset.link }).catch(fail)),
+  );
 }
 
 // ---------- Problem reports ----------

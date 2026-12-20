@@ -491,3 +491,27 @@ dialog.sheet h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: 
   dialog.sheet[open] { animation: sheet-in 160ms ease-out; }
   @keyframes sheet-in { from { opacity: 0; transform: translateY(8px); } }
 }
+
+/* The introduction. Its one flourish is the rename it opens with. */
+.welcome-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.welcome-steps span { height: 3px; border-radius: 2px; background: var(--line); }
+.welcome-steps span.on { background: var(--rv-accent); }
+#welcome-count { margin: -4px 0 0; }
+.welcome-step { display: grid; gap: 12px; }
+.welcome-step[hidden] { display: none; }
+.welcome-step h2 { font-size: 24px; }
+.welcome-demo {
+  display: grid; gap: 6px; padding: 14px 16px; font: 400 14px/1.4 var(--mono);
+  background: var(--rv-bg); border: 1px solid var(--line); border-radius: var(--rv-radius);
+}
+.welcome-demo .old { color: var(--slate); text-decoration: line-through; text-decoration-color: rgb(183 186 203 / 0.4); }
+.welcome-demo .new { color: var(--ink); }
+.welcome-demo .new::before { content: "\2713\00a0"; font-family: var(--ui); font-weight: 600; }
+.welcome-status { margin: 0; padding: 10px 12px; border-radius: var(--rv-radius); background: var(--rv-raised); }
+.welcome-status.found::before { content: "\2713\00a0"; color: var(--rv-accent); font-weight: 600; }
+.welcome-status.missing { background: var(--rv-caution); }
+@media (prefers-reduced-motion: no-preference) {
+  .welcome-demo .new mark { animation: rename-in 700ms 250ms ease-out both; }
+  .welcome-demo .new mark + mark { animation-delay: 450ms; }
+  @keyframes rename-in { from { color: var(--slate); } }
+}

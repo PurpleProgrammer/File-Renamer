@@ -52,6 +52,8 @@ pub struct Settings {
     pub mkvtoolnix_path: String,
     /// Saved arrangements of tracks by language, for many MKV files at once.
     pub track_presets: Vec<crate::track_presets::Preset>,
+    /// The introduction at the first start was shown (finished or skipped).
+    pub welcomed: bool,
 }
 
 impl Settings {
@@ -96,6 +98,7 @@ impl Default for Settings {
             opensubtitles_password: String::new(),
             subtitle_languages: String::new(),
             mkvtoolnix_path: String::new(),
+            welcomed: false,
             track_presets: Vec::new(),
         }
     }

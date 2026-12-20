@@ -94,6 +94,8 @@ jobs:
           $folder = "portable/File Renamer"
           New-Item -ItemType Directory -Force $folder | Out-Null
           Copy-Item target/release/file-renamer-app.exe "$folder/File Renamer.exe"
+          Copy-Item target/release/renovo.exe $folder
+          # The old name of the command line tool, for scripts that still use it.
           Copy-Item target/release/file-renamer.exe $folder
           Copy-Item README.md, README.de.md, LICENSE $folder
           Set-Content "$folder/portable.txt" "With this file next to the program, Renovo keeps its settings and history in the folder 'data' beside it. Delete the file to use the settings folder of your user account instead."
@@ -124,5 +126,5 @@ jobs:
             target/release/bundle/dmg/*.dmg
             target/release/bundle/deb/*.deb
             File.Renamer_*_x64-portable.zip
-            target/release/file-renamer
-            target/release/file-renamer.exe
+            target/release/renovo
+            target/release/renovo.exe
