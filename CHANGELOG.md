@@ -5,7 +5,7 @@ full notes, with a German translation, are on the
 [release pages](https://github.com/PurpleProgrammer/Renovo/releases).
 Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased (1.0.0)
+## 1.0.0 – 2026-12-20
 
 ### New
 - **Track changes can be undone.** Every batch in “Tracks” is one entry in the history. Undo sets flags, languages and names back, removes copies written to another folder, and brings a file that was written anew back from the recycle bin.
@@ -15,6 +15,7 @@ Versions follow [semantic versioning](https://semver.org/).
 
 ### Changed
 - The command line tool is called `renovo`. `file-renamer` still works for now and says that the name changed.
+- Project page with code signing policy and privacy statement; this changelog.
 
 ## 0.9.0 – 2026-12-20
 
