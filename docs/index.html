@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Renovo: give your files a new name</title>
+  <meta name="description" content="Renovo renames movies, series, music, photos and any other files. Preview first, undo any time. Free and open source for Windows, macOS and Linux.">
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./"><img src="assets/icon.png" alt="" width="36" height="36"> Renovo</a>
+    <nav aria-label="Page">
+      <a href="#features">Features</a>
+      <a href="#download">Download</a>
+      <a href="#code-signing-policy">Code signing</a>
+      <a href="#privacy">Privacy</a>
+      <a href="https://github.com/PurpleProgrammer/Renovo">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-text">
+        <h1>Give your files a new&nbsp;name.</h1>
+        <p class="lead">Renovo renames movies, series, music, photos and any other files. It shows what each file would be called, changes nothing until you confirm, and every rename can be taken back.</p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/PurpleProgrammer/Renovo/releases/latest">Download</a>
+          <a class="btn" href="https://github.com/PurpleProgrammer/Renovo">Source code</a>
+        </div>
+        <p class="small">Free and open source (MIT). Windows, macOS and Linux. English and German.</p>
+      </div>
+      <ol class="renames" aria-label="Examples">
+        <li><span class="from">dune.part.two.2024.2160p.web-dl.x265.mkv</span><span class="to"><mark>Dune - Part Two</mark> <mark>(2024)</mark> <mark>2160p</mark>.mkv</span></li>
+        <li><span class="from">dark.s01e04.german.1080p.mkv</span><span class="to"><mark>Dark</mark>/<mark>Season 01</mark>/<mark>Dark - S01E04 - Double Lives</mark>.mkv</span></li>
+        <li><span class="from">track07.flac</span><span class="to"><mark>Pink Floyd</mark>/<mark>The Wall</mark>/<mark>07 Another Brick in the Wall</mark>.flac</span></li>
+        <li><span class="from">IMG_4812.JPG</span><span class="to"><mark>2024-08-17 Zermatt</mark> <mark>001</mark>.jpg</span></li>
+      </ol>
+    </section>
+
+    <section id="features">
+      <h2>What it does</h2>
+      <div class="cols">
+        <div>
+          <h3>Rename</h3>
+          <ul>
+            <li><b>Movies</b> by title and year from TMDb.</li>
+            <li><b>Series</b> by season, episode and episode title from TVmaze or TMDb, also without <code>S01E02</code> in the name.</li>
+            <li><b>Music</b> from its tags, or by its sound through AcoustID.</li>
+            <li><b>Photos</b> by date taken and camera.</li>
+            <li><b>Any files</b> with rules: replace, change case, insert, remove, number.</li>
+            <li>Templates with media details such as <code>1080p H265 DE+EN</code>; subtitles follow their video.</li>
+            <li>Watched folders rename what arrives, also in the background.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Tools</h3>
+          <ul>
+            <li><b>Subtitles</b> from OpenSubtitles.com, in the languages you choose.</li>
+            <li><b>Tracks</b>: reorder, remove and mark audio and subtitle tracks of many MKV files at once, by hand or with presets by language.</li>
+            <li><b>Unpack</b> ZIP, 7z and RAR, also in volumes and with a password.</li>
+            <li><b>Checksums</b>: SFV, MD5, SHA-1 and SHA-256, create and verify.</li>
+            <li><b>History</b>: every rename and every track change can be undone, also after a restart.</li>
+            <li><b>Command line</b> <code>renovo</code> for scripts, with the same features.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="download">
+      <h2>Download</h2>
+      <table>
+        <tbody>
+          <tr><th scope="row">Windows</th><td>Installer (<code>setup.exe</code> or <code>.msi</code>) or the portable ZIP, from the <a href="https://github.com/PurpleProgrammer/Renovo/releases/latest">latest release</a>. With winget: <code>winget install PurpleProgrammer.Renovo</code> (from version 1.0).</td></tr>
+          <tr><th scope="row">macOS</th><td><code>.dmg</code> from the latest release.</td></tr>
+          <tr><th scope="row">Linux</th><td>AppImage, <code>.deb</code> or <code>.rpm</code> from the latest release.</td></tr>
+        </tbody>
+      </table>
+      <p>Installed copies update themselves from the settings, after checking the signature of the download. All changes are listed in the <a href="https://github.com/PurpleProgrammer/Renovo/blob/main/CHANGELOG.md">changelog</a>. Instructions in German: <a href="https://github.com/PurpleProgrammer/Renovo/blob/main/README.de.md">README auf Deutsch</a>.</p>
+    </section>
+
+    <section id="code-signing-policy">
+      <h2>Code signing policy</h2>
+      <p>Free code signing provided by <a href="https://signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a>.</p>
+      <p>The Windows programs and installers of Renovo are built from this repository by GitHub Actions and signed only after a release has been approved. Only files built from this project's source code are signed.</p>
+      <dl class="roles">
+        <dt>Committers and reviewers</dt>
+        <dd><a href="https://github.com/PurpleProgrammer">PurpleProgrammer</a></dd>
+        <dt>Approvers</dt>
+        <dd><a href="https://github.com/PurpleProgrammer">PurpleProgrammer</a></dd>
+      </dl>
+      <p>Changes from others come in as pull requests and are reviewed before they are merged. Build scripts and workflows are reviewed like any other code. Every account involved uses multi-factor authentication.</p>
+    </section>
+
+    <section id="privacy">
+      <h2>Privacy</h2>
+      <p>This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.</p>
+      <p>What that means in practice: Renovo looks up titles only when you rename movies, series or music (TMDb, TVmaze, AcoustID), fetches subtitles only when you ask for them (OpenSubtitles), and checks for updates only when you click the button or switch on the check at start (GitHub). Your keys are kept in the settings file on your computer. Crash reports are never sent by themselves: you see the text and decide whether to open it as an issue on GitHub.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Renovo is released under the <a href="https://github.com/PurpleProgrammer/Renovo/blob/main/LICENSE">MIT License</a>. This product uses the TMDb API but is not endorsed or certified by TMDb. Fonts: Instrument Sans and IBM Plex Mono (SIL Open Font License).</p>
+  </footer>
+</body>
+</html>

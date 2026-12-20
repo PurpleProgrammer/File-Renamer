@@ -1,0 +1,27 @@
+name: winget
+
+# Proposes each new full release to the Windows Package Manager (a pull
+# request to microsoft/winget-pkgs). Betas are left out. Needs the secret
+# WINGET_TOKEN (a classic token with the scopes public_repo and workflow) and
+# a fork of microsoft/winget-pkgs; the very first version is submitted by hand.
+on:
+  release:
+    types: [released]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HAS_TOKEN: ${{ secrets.WINGET_TOKEN != '' }}
+    steps:
+      - name: No token, nothing to do
+        if: env.HAS_TOKEN != 'true'
+        run: echo "WINGET_TOKEN is not set; skipped."
+      - uses: vedantmgoyal9/winget-releaser@main
+        if: env.HAS_TOKEN == 'true'
+        with:
+          identifier: PurpleProgrammer.Renovo
+          # The setup.exe installs for the user alone and is what updates use.
+          installers-regex: '_x64-setup\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}
