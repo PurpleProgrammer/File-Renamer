@@ -136,3 +136,41 @@ fn files_with_other_tracks_are_left_alone() {
     let found = tracks::find(&[dir.path().to_path_buf()], false);
     assert_eq!(found.len(), 2);
 }
+
+#[test]
+fn a_preset_arranges_files_with_different_tracks() {
+    use file_renamer_core::track_presets::{Others, Preset, Rule};
+    let Some(tools) = tools() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    // en (default), de, fr; and a second file with only fr and de.
+    let full = sample(&tools, dir.path(), "a.mkv");
+    let short = dir.path().join("b.mkv");
+    let status = Command::new(&tools.mkvmerge)
+        .arg("-q")
+        .arg("-o")
+        .arg(&short)
+        .args(["--language", "0:fr"])
+        .arg(dir.path().join("fr.srt"))
+        .args(["--language", "0:ger"])
+        .arg(dir.path().join("de.srt"))
+        .status()
+        .unwrap();
+    assert!(status.code().unwrap() <= 1);
+    let preset = Preset {
+        name: "Deutsch".into(),
+        subtitles: Rule::parse_list("de+default+forced,en").unwrap(),
+        other_subtitles: Others::Drop,
+        ..Preset::default()
+    };
+    for file in [&full, &short] {
+        let outcome = tracks::apply_preset(&tools, file, &preset, None, true, |_| {}).unwrap();
+        assert_eq!(outcome, Outcome::Remuxed);
+    }
+    assert_eq!(languages(&tools, &full), ["de", "en"]);
+    assert_eq!(languages(&tools, &short), ["de"]);
+    let now = tracks::read(&tools, &full).unwrap();
+    assert!(now[0].default && now[0].forced && !now[1].default);
+    // Arranged already: nothing more to do.
+    let again = tracks::apply_preset(&tools, &full, &preset, None, true, |_| {}).unwrap();
+    assert_eq!(again, Outcome::Unchanged);
+}

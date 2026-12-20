@@ -10,6 +10,7 @@ use file_renamer_core::provider::{Lookup, Source, UreqHttp};
 use file_renamer_core::rules::{CaseMode, Position, Rule};
 use file_renamer_core::settings;
 use file_renamer_core::subtitles::{self, Session, UreqNet};
+use file_renamer_core::track_presets::{self, Others, Preset, Rule as TrackRule};
 use file_renamer_core::tracks::{self, Kind, Outcome, Tools, Track, Wanted};
 use file_renamer_core::watch::{self, Watch, Watcher};
 use std::collections::HashSet;
@@ -45,6 +46,10 @@ enum Command {
     /// Reorder, remove or mark the audio and subtitle tracks of many MKV files
     /// at once (needs MKVToolNix). Without changes, lists the tracks.
     Tracks(TracksArgs),
+    /// List, save or remove presets for tracks: arrangements by language that
+    /// `tracks --preset` applies to files whose tracks may differ.
+    #[command(subcommand)]
+    Presets(PresetsCommand),
     /// List past renames.
     History,
     /// Take back a rename; without an id, the most recent one.
@@ -124,9 +129,15 @@ struct ExtractArgs {
 #[derive(clap::Args)]
 struct TracksArgs {
     /// MKV files, or folders that hold them. All are to hold the same tracks
-    /// as the first; files with other tracks are left alone.
+    /// as the first; files with other tracks are left alone. With a preset or
+    /// rules each file is arranged on its own.
     #[arg(required = true)]
     paths: Vec<PathBuf>,
+    /// Arrange each file by this saved preset (see `presets list`).
+    #[arg(long, value_name = "NAME")]
+    preset: Option<String>,
+    #[command(flatten)]
+    rules: RuleArgs,
     /// New order, as track ids (see the list): the tracks named take the
     /// places they had among themselves, in this order. "2,1" swaps tracks 1 and 2.
     #[arg(long, value_delimiter = ',', value_name = "IDS")]
@@ -159,6 +170,81 @@ struct TracksArgs {
     /// Do not ask for confirmation.
     #[arg(short, long)]
     yes: bool,
+}
+
+/// Rules that arrange tracks by language instead of by position.
+#[derive(clap::Args, Default)]
+struct RuleArgs {
+    /// Audio rules in order, e.g. de+default,en. A rule is LANG[~NAME] with
+    /// +default, +forced or +drop; * stands for every language, ~NAME for
+    /// part of the track name: *~Kommentar+drop.
+    #[arg(long, value_name = "RULES")]
+    audio: Option<String>,
+    /// Subtitle rules in order, e.g. de~forced+forced,de.
+    #[arg(long, value_name = "RULES")]
+    subtitles: Option<String>,
+    /// What becomes of audio tracks no rule names.
+    #[arg(long, value_enum, value_name = "WHAT")]
+    other_audio: Option<OthersArg>,
+    /// What becomes of subtitle tracks no rule names.
+    #[arg(long, value_enum, value_name = "WHAT")]
+    other_subtitles: Option<OthersArg>,
+}
+
+impl RuleArgs {
+    fn given(&self) -> bool {
+        self.audio.is_some()
+            || self.subtitles.is_some()
+            || self.other_audio.is_some()
+            || self.other_subtitles.is_some()
+    }
+
+    /// `preset` with what these arguments change.
+    fn apply_to(&self, mut preset: Preset) -> Result<Preset, String> {
+        if let Some(text) = &self.audio {
+            preset.audio = TrackRule::parse_list(text)?;
+        }
+        if let Some(text) = &self.subtitles {
+            preset.subtitles = TrackRule::parse_list(text)?;
+        }
+        if let Some(others) = self.other_audio {
+            preset.other_audio = others.into();
+        }
+        if let Some(others) = self.other_subtitles {
+            preset.other_subtitles = others.into();
+        }
+        Ok(preset)
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum OthersArg {
+    Keep,
+    Drop,
+}
+
+impl From<OthersArg> for Others {
+    fn from(arg: OthersArg) -> Others {
+        match arg {
+            OthersArg::Keep => Others::Keep,
+            OthersArg::Drop => Others::Drop,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum PresetsCommand {
+    /// Show the saved presets.
+    List,
+    /// Save a preset, or change the rules of one that exists, e.g.
+    /// `presets save "Deutsch zuerst" --audio de+default,en --subtitles de~forced+forced,de --other-subtitles drop`.
+    Save {
+        name: String,
+        #[command(flatten)]
+        rules: RuleArgs,
+    },
+    /// Remove a preset.
+    Remove { name: String },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -347,6 +433,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::Episodes(args) => episode_list(args),
         Command::Subtitles(args) => fetch_subtitles(args),
         Command::Tracks(args) => change_tracks(args),
+        Command::Presets(cmd) => presets(cmd),
         Command::History => {
             let entries = history::load();
             if entries.is_empty() {
@@ -1176,9 +1263,31 @@ fn change_tracks(args: TracksArgs) -> Result<ExitCode, String> {
     let tools =
         Tools::find(&saved.mkvtoolnix_path).ok_or_else(|| explain_tracks("no_mkvtoolnix"))?;
     let files = tracks::find(&absolute(&args.paths), args.recursive);
-    let Some(first) = files.first() else {
+    if files.is_empty() {
         return Err("No MKV files found.".into());
-    };
+    }
+    if args.preset.is_some() || args.rules.given() {
+        let base = match &args.preset {
+            Some(name) => track_presets::find(&saved.track_presets, name)
+                .cloned()
+                .ok_or_else(|| {
+                    format!("There is no preset \"{name}\". See: file-renamer presets list")
+                })?,
+            None => Preset::default(),
+        };
+        let preset = args.rules.apply_to(base)?;
+        let changes = !args.order.is_empty()
+            || !args.drop.is_empty()
+            || !args.default.is_empty()
+            || args.forced.is_some()
+            || !args.lang.is_empty()
+            || !args.name.is_empty();
+        if changes {
+            return Err("A preset or rules cannot be combined with --order, --drop, --default, --forced, --lang or --name.".into());
+        }
+        return arrange_by_preset(&tools, &files, &preset, &args, saved.replace_without_trash);
+    }
+    let first = &files[0];
     let model = tracks::read(&tools, first)
         .map_err(|e| format!("{}: {}", name(first), explain_tracks(&e)))?;
     println!("Tracks of {}:", name(first));
@@ -1291,12 +1400,206 @@ fn change_tracks(args: TracksArgs) -> Result<ExitCode, String> {
     })
 }
 
+/// Shows how the preset arranges each file, asks, and arranges them.
+fn arrange_by_preset(
+    tools: &Tools,
+    files: &[PathBuf],
+    preset: &Preset,
+    args: &TracksArgs,
+    replace_without_trash: bool,
+) -> Result<ExitCode, String> {
+    println!("{}", describe_preset(preset));
+    let mut open: Vec<(&PathBuf, bool)> = Vec::new();
+    for path in files {
+        let plan = tracks::read(tools, path).and_then(|t| {
+            let plan = preset.plan(&t)?;
+            Ok((
+                tracks::changes(&t, &plan.layout),
+                tracks::needs_remux(&t, &plan.layout),
+                plan,
+                t,
+            ))
+        });
+        match plan {
+            Ok((false, _, _, _)) => println!("{}: already so", name(path)),
+            Ok((true, rewrite, plan, tracks)) => {
+                let kept: Vec<String> = plan
+                    .layout
+                    .iter()
+                    .filter(|w| w.keep)
+                    .filter_map(|w| tracks.iter().find(|t| t.id == w.id).map(|t| (w, t)))
+                    .filter(|(_, t)| t.kind != Kind::Video)
+                    .map(|(w, t)| {
+                        let kind = if t.kind == Kind::Audio { "a" } else { "s" };
+                        let mut text = format!("{kind}:{}", w.language);
+                        if w.default {
+                            text.push('*');
+                        }
+                        if w.forced {
+                            text.push('!');
+                        }
+                        text
+                    })
+                    .collect();
+                let dropped = plan.layout.iter().filter(|w| !w.keep).count();
+                let mut line = format!("{}: {}", name(path), kept.join(" "));
+                if dropped > 0 {
+                    line.push_str(&format!(", {dropped} removed"));
+                }
+                if rewrite {
+                    line.push_str(", written anew");
+                }
+                if !plan.missing.is_empty() {
+                    let missing: Vec<&str> = plan.missing.iter().map(|m| m.rule.as_str()).collect();
+                    line.push_str(&format!(" (not there: {})", missing.join(", ")));
+                }
+                println!("{line}");
+                open.push((path, rewrite));
+            }
+            Err(e) => eprintln!("{}: {}", name(path), explain_tracks(&e)),
+        }
+    }
+    if open.is_empty() {
+        println!("\nNothing to change.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!("\n* default, ! forced. a: audio, s: subtitles.");
+    let output = args.output.clone().map(|o| absolute(&[o]).remove(0));
+    if !args.yes {
+        eprint!("\nChange {} files? [y/N] ", open.len());
+        let mut answer = String::new();
+        std::io::stdin()
+            .read_line(&mut answer)
+            .map_err(|e| e.to_string())?;
+        if !matches!(
+            answer.trim().to_lowercase().as_str(),
+            "y" | "yes" | "j" | "ja"
+        ) {
+            println!("Nothing was changed.");
+            return Ok(ExitCode::SUCCESS);
+        }
+    }
+    let without_trash = args.no_trash || replace_without_trash;
+    let (mut done, mut failed) = (0, 0);
+    for (path, rewrite) in open {
+        let result =
+            tracks::apply_preset(tools, path, preset, output.as_deref(), without_trash, |n| {
+                eprint!("\r{}: {n}%   ", name(path));
+            });
+        if rewrite {
+            eprint!("\r");
+        }
+        match result {
+            Ok(outcome) => {
+                done += 1;
+                let what = match outcome {
+                    Outcome::Unchanged => "already so",
+                    Outcome::Edited => "changed",
+                    Outcome::Remuxed => "written anew",
+                };
+                println!("{}: {what}          ", name(path));
+            }
+            Err(e) => {
+                failed += 1;
+                eprintln!("{}: {}          ", name(path), explain_tracks(&e));
+            }
+        }
+    }
+    println!("\nDone: {done} files, {failed} failed.");
+    Ok(if failed > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn describe_preset(preset: &Preset) -> String {
+    let list = |rules: &[TrackRule]| {
+        if rules.is_empty() {
+            "-".to_string()
+        } else {
+            rules
+                .iter()
+                .map(TrackRule::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        }
+    };
+    let others = |o: Others| match o {
+        Others::Keep => "keep",
+        Others::Drop => "drop",
+    };
+    let title = if preset.name.is_empty() {
+        "Rules"
+    } else {
+        &preset.name
+    };
+    format!(
+        "{title}\n  audio:     {}  (others: {})\n  subtitles: {}  (others: {})",
+        list(&preset.audio),
+        others(preset.other_audio),
+        list(&preset.subtitles),
+        others(preset.other_subtitles)
+    )
+}
+
+fn presets(cmd: PresetsCommand) -> Result<ExitCode, String> {
+    let mut s = settings::load();
+    match cmd {
+        PresetsCommand::List => {
+            if s.track_presets.is_empty() {
+                println!("No presets saved yet. Save one with: file-renamer presets save NAME --audio de+default,en");
+            }
+            for preset in &s.track_presets {
+                println!("{}", describe_preset(preset));
+            }
+        }
+        PresetsCommand::Save { name, rules } => {
+            let name = name.trim().to_string();
+            if name.is_empty() {
+                return Err("A preset needs a name.".into());
+            }
+            let index = s
+                .track_presets
+                .iter()
+                .position(|p| p.name.trim().eq_ignore_ascii_case(&name));
+            let base = match index {
+                Some(i) => s.track_presets[i].clone(),
+                None => Preset::default(),
+            };
+            let preset = Preset {
+                name,
+                ..rules.apply_to(base)?
+            };
+            println!("{}", describe_preset(&preset));
+            match index {
+                Some(i) => s.track_presets[i] = preset,
+                None => s.track_presets.push(preset),
+            }
+            settings::save(&s).map_err(|e| e.to_string())?;
+            println!("Saved.");
+        }
+        PresetsCommand::Remove { name } => {
+            let before = s.track_presets.len();
+            s.track_presets
+                .retain(|p| !p.name.trim().eq_ignore_ascii_case(name.trim()));
+            if s.track_presets.len() == before {
+                return Err(format!("There is no preset \"{name}\"."));
+            }
+            settings::save(&s).map_err(|e| e.to_string())?;
+            println!("Removed.");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn explain_tracks(reason: &str) -> String {
     match reason {
         "no_mkvtoolnix" => "MKVToolNix is not installed (mkvtoolnix.download), or set its folder: file-renamer config set mkvtoolnix-path <folder>".into(),
         "different_tracks" => "holds other tracks than the first file, left alone".into(),
         "not_matroska" => "not a Matroska file".into(),
         "nothing_kept" => "at least one track has to stay".into(),
+        "no_audio_left" => "the preset would remove all sound, left alone".into(),
         "target_exists" => "a file of this name already exists in the target folder".into(),
         "no_trash" => "the drive has no recycle bin, the original stays (allow with --no-trash)".into(),
         other => other.to_string(),

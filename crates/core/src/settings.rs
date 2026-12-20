@@ -50,6 +50,8 @@ pub struct Settings {
     /// The folder MKVToolNix is installed in, for changing the tracks of MKV
     /// files. Empty: looked for on the PATH and where its installer puts it.
     pub mkvtoolnix_path: String,
+    /// Saved arrangements of tracks by language, for many MKV files at once.
+    pub track_presets: Vec<crate::track_presets::Preset>,
 }
 
 impl Settings {
@@ -94,6 +96,7 @@ impl Default for Settings {
             opensubtitles_password: String::new(),
             subtitle_languages: String::new(),
             mkvtoolnix_path: String::new(),
+            track_presets: Vec::new(),
         }
     }
 }

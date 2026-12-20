@@ -18,6 +18,7 @@ pub mod rules;
 pub mod settings;
 pub mod subtitles;
 pub mod template;
+pub mod track_presets;
 pub mod tracks;
 pub mod video;
 pub mod watch;

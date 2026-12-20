@@ -40,7 +40,7 @@ In all areas:
 - Subtitles: the view “Subtitles” (in the terminal: `file-renamer subtitles`) looks for fitting subtitles at OpenSubtitles.com and saves them beside the video as `Film.en.srt`. You choose the languages and their order; existing files are never overwritten. Needs your own free API key from opensubtitles.com, entered in the settings.
 - Episode lists: the whole list of a series, or the episodes missing from your files, can be saved as CSV, JSON, Markdown or text (in the terminal: `file-renamer episodes`).
 - Unpack archives: the view “Unpack” (`file-renamer extract` in the terminal) unpacks ZIP, 7z and RAR, also RAR in several volumes and archives with a password. Existing files are never overwritten; if you like, the unpacked archive goes to the recycle bin. Watched folders can unpack what arrives and then rename it.
-- Audio and subtitle tracks: the view “Tracks” (`file-renamer tracks` in the terminal) reorders the tracks of many MKV files at once, removes tracks and sets default, forced, language and name. You arrange the first file; all files with the same tracks follow, others are left alone. When only marks, language or name change, the files are adjusted in place. When the order changes, each file is written anew and the original goes to the recycle bin (or stays, when a target folder is chosen). Needs [MKVToolNix](https://mkvtoolnix.download/); it is found by itself, otherwise enter its folder in the settings.
+- Audio and subtitle tracks: the view “Tracks” (`file-renamer tracks` in the terminal) reorders the tracks of many MKV files at once, removes tracks and sets default, forced, language and name. You arrange the first file; all files with the same tracks follow, others are left alone. Or you save a preset with rules by language (“German first, then English; German subtitles forced”) and apply it to whole seasons, even when single episodes hold other tracks. When only marks, language or name change, the files are adjusted in place. When the order changes, each file is written anew and the original goes to the recycle bin (or stays, when a target folder is chosen). Needs [MKVToolNix](https://mkvtoolnix.download/); it is found by itself, otherwise enter its folder in the settings.
 - Placeholders explain themselves: rest the pointer on a placeholder under the name template and it says what it stands for
 - Updates in the settings: “Check for updates” asks the release page; one click downloads the new version, checks its signature and starts again. Beta versions on request (see [Updates](#updates))
 - If a run breaks off, what was already renamed stays in the history and can be undone
@@ -127,6 +127,13 @@ file-renamer tracks "D:\Series\Dark\Season 1" --order 2,1,4,3 --default 2,4 --fo
 ```
 
 Swaps the two audio tracks and the two subtitles, makes tracks 2 and 4 the default, clears “forced” on all subtitles and removes track 5, in every file with the same tracks. The tracks named only swap the places they already had; the video stays in front. `--lang 2=de` and `--name 2=German` set language and name, `--output` writes the changed files into another folder and leaves the originals.
+
+```bash
+file-renamer presets save "German first" --audio de+default,en --subtitles de~forced+forced,de --other-subtitles drop
+file-renamer tracks "D:\Series" --recursive --preset "German first"
+```
+
+A preset arranges by language instead of position, so it also fits files whose tracks differ a little. Each rule is `LANG[~NAME]` with `+default`, `+forced` or `+drop`: `de` also takes `de-CH` and `ger`, `~forced` only tracks whose name contains “forced”, `*~Commentary+drop` removes every commentary track. Tracks come in the order of the rules; `--other-audio` and `--other-subtitles` (`keep` or `drop`) decide about the rest. A rule that finds nothing is skipped and shown. `presets list` shows the saved presets, `presets remove NAME` deletes one. The app uses the same presets (view “Tracks”, “By preset”).
 
 ```bash
 file-renamer undo

@@ -175,10 +175,35 @@
           <button class="btn quiet" id="trk-clear" data-i18n="pick.clear"></button>
           <button class="btn primary" id="trk-go" disabled></button>
         </div>
+        <div class="trk-modes" id="trk-modes" role="radiogroup" data-i18n-aria="trk.modes">
+          <button class="trk-mode" type="button" role="radio" data-mode="hand" data-i18n="trk.mode_hand"></button>
+          <button class="trk-mode" type="button" role="radio" data-mode="preset" data-i18n="trk.mode_preset"></button>
+          <span class="help" id="trk-mode-help"></span>
+        </div>
+        <div class="trk-panel trk-presets" id="trk-presets" hidden>
+          <div class="trk-preset-bar">
+            <select id="trk-preset" data-i18n-aria="trk.preset"></select>
+            <button class="btn small" type="button" id="trk-preset-new" data-i18n="trk.preset_new"></button>
+            <button class="btn small" type="button" id="trk-preset-from" data-i18n="trk.preset_from"></button>
+            <span class="spacer"></span>
+            <button class="btn quiet small" type="button" id="trk-preset-delete" data-i18n="trk.preset_delete"></button>
+          </div>
+          <p class="help" id="trk-preset-none" data-i18n="trk.preset_none"></p>
+          <div id="trk-preset-edit">
+            <label class="trk-preset-name"><span data-i18n="trk.preset_name"></span><input type="text" id="trk-preset-name" spellcheck="false"></label>
+            <div class="trk-rule-cols">
+              <section class="trk-rule-col" id="trk-rules-audio"></section>
+              <section class="trk-rule-col" id="trk-rules-subtitles"></section>
+            </div>
+            <p class="help" data-i18n="trk.rules_help"></p>
+          </div>
+          <datalist id="trk-langs"></datalist>
+        </div>
         <div class="trk-panel" id="trk-panel" hidden>
           <div class="trk-head">
             <h2 id="trk-model"></h2>
             <span class="help" id="trk-how"></span>
+            <button class="btn small trk-save-preset" type="button" id="trk-save-preset" data-i18n="trk.save_preset"></button>
           </div>
           <ol class="trk-list" id="trk-list"></ol>
         </div>
