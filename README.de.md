@@ -1,12 +1,14 @@
-# File Renamer
+# Renovo
+
+*Give your files a new name.*
 
 [English](README.md) · **Deutsch**
 
-Benennt Filme, Serien, Musik, Fotos und beliebige andere Dateien um. Zuerst zeigt File Renamer, wie jede Datei heissen würde; geändert wird erst nach deiner Bestätigung, und jede Umbenennung lässt sich zurücknehmen.
+Benennt Filme, Serien, Musik, Fotos und beliebige andere Dateien um. Zuerst zeigt Renovo, wie jede Datei heissen würde; geändert wird erst nach deiner Bestätigung, und jede Umbenennung lässt sich zurücknehmen.
 
-Version 0.8, geschrieben in Rust. Desktop-App (Tauri) für Windows, macOS und Linux, dazu ein Kommandozeilenwerkzeug. Oberfläche auf Deutsch und Englisch.
+Version 0.9, geschrieben in Rust. Desktop-App (Tauri) für Windows, macOS und Linux, dazu ein Kommandozeilenwerkzeug. Oberfläche auf Deutsch und Englisch. Bis Version 0.8 hiess die App File Renamer; das Kommandozeilenwerkzeug `file-renamer`, der Einstellungsordner, der Verlauf und die Update-Quelle bleiben gleich, und eine installierte Kopie aktualisiert sich selbst auf Renovo.
 
-## Was Version 0.8 kann
+## Was Version 0.9 kann
 
 | Bereich | Woher die Namen kommen |
 | --- | --- |
@@ -32,10 +34,10 @@ Dazu in allen Bereichen:
 - Episodenliste: «Folge ändern» unter einer Seriendatei zeigt alle Staffeln und Folgen der Serie. Eine Folge lässt sich von Hand zuordnen, wenn der Dateiname keine oder die falsche nennt; Untertitel neben dem Video ziehen mit.
 - Fehlende Folgen: Unter der Liste steht pro Serie, welche gesendeten Folgen einer Staffel nicht unter den Dateien sind (im Terminal nach der Vorschau)
 - Unsichere Treffer werden erst nach deiner Bestätigung umbenannt, zum Beispiel `Dune.mkv` ohne Jahr (1984 oder 2021) oder «One Piece» (Anime oder Realserie)
-- Eintrag im Kontextmenü des Windows-Explorers (in den Einstellungen einschalten): Ein Rechtsklick auf einen Ordner öffnet ihn in File Renamer. Unter Windows 11 steht er unter «Weitere Optionen anzeigen».
+- Eintrag im Kontextmenü des Windows-Explorers (in den Einstellungen einschalten): Ein Rechtsklick auf einen Ordner öffnet ihn in Renovo. Unter Windows 11 steht er unter «Weitere Optionen anzeigen».
 - Vorlagen können nennen, was in der Videodatei steckt: Auflösung, Codecs, Tonkanäle und Tonsprachen, zum Beispiel `Dune (2021) 1080p H265 DE+EN.mkv`
-- Überwachte Ordner (in den Einstellungen einrichten): Was dort neu ankommt, wird von selbst umbenannt und auf Wunsch in einen Zielordner verschoben, kopiert oder verlinkt, solange File Renamer geöffnet ist. Eine Datei wird erst angefasst, wenn sie fertig geschrieben ist. Unsichere Treffer bleiben liegen, bis du sie bestätigst.
-- Auf Wunsch läuft File Renamer nach dem Schliessen des Fensters als Symbol neben der Uhr weiter und startet mit Windows, damit die überwachten Ordner ohne dein Zutun betreut werden (beides in den Einstellungen)
+- Überwachte Ordner (in den Einstellungen einrichten): Was dort neu ankommt, wird von selbst umbenannt und auf Wunsch in einen Zielordner verschoben, kopiert oder verlinkt, solange Renovo geöffnet ist. Eine Datei wird erst angefasst, wenn sie fertig geschrieben ist. Unsichere Treffer bleiben liegen, bis du sie bestätigst.
+- Auf Wunsch läuft Renovo nach dem Schliessen des Fensters als Symbol neben der Uhr weiter und startet mit Windows, damit die überwachten Ordner ohne dein Zutun betreut werden (beides in den Einstellungen)
 - Musik ohne Tags: Dateien, denen Titel oder Interpret in den Tags fehlt, werden am Klang erkannt (akustischer Fingerabdruck, Abfrage bei AcoustID.org) und wie getaggte benannt. Nötig ist ein eigener, kostenloser AcoustID-Schlüssel, einzutragen in den Einstellungen; vorhandene Tags werden nie übersteuert.
 - Untertitel: Die Ansicht «Untertitel» (im Terminal: `file-renamer subtitles`) sucht auf OpenSubtitles.com passende Untertitel und speichert sie neben dem Video als `Film.de.srt`. Sprachen und ihre Reihenfolge bestimmst du; vorhandene Dateien werden nie überschrieben. Nötig ist ein eigener, kostenloser API-Schlüssel von opensubtitles.com, einzutragen in den Einstellungen.
 - Episodenlisten: Die ganze Liste einer Serie oder die Folgen, die in deinen Dateien fehlen, lassen sich als CSV, JSON, Markdown oder Text speichern (im Terminal: `file-renamer episodes`).
@@ -151,11 +153,11 @@ file-renamer config set tmdb-key DEIN_SCHLUESSEL
 
 ## TMDb-Schlüssel
 
-Für Filme braucht File Renamer deinen eigenen Schlüssel: Konto auf themoviedb.org anlegen, dann Einstellungen, API. Der Schlüssel wird nur lokal in den Einstellungen gespeichert. Dieses Produkt nutzt die TMDb-API, ist aber nicht von TMDb unterstützt oder zertifiziert.
+Für Filme braucht Renovo deinen eigenen Schlüssel: Konto auf themoviedb.org anlegen, dann Einstellungen, API. Der Schlüssel wird nur lokal in den Einstellungen gespeichert. Dieses Produkt nutzt die TMDb-API, ist aber nicht von TMDb unterstützt oder zertifiziert.
 
 ## Portable Version
 
-Für Windows gibt es neben den Installern ein ZIP (`File.Renamer_…_x64-portable.zip`). Entpacken, `File Renamer.exe` starten, fertig; installiert wird nichts. Im Ordner liegt auch das Kommandozeilenwerkzeug `file-renamer.exe`.
+Für Windows gibt es neben den Installern ein ZIP (`File.Renamer_…_x64-portable.zip`). Entpacken, `File Renamer.exe` (die Programmdatei behält diesen Namen) starten, fertig; installiert wird nichts. Im Ordner liegt auch das Kommandozeilenwerkzeug `file-renamer.exe`.
 
 Die Datei `portable.txt` neben dem Programm schaltet den portablen Betrieb ein: Einstellungen, Verlauf und die Daten der Oberfläche liegen dann im Unterordner `data`. Der Ordner muss deshalb beschreibbar sein, also nicht unter `C:\Program Files` liegen. Voraussetzung ist die WebView2-Laufzeit von Microsoft, die bei Windows 11 und aktuellem Windows 10 dabei ist.
 
@@ -163,7 +165,7 @@ Unter Linux läuft das AppImage ohne Installation, unter macOS die App aus dem `
 
 ## Updates
 
-In den Einstellungen sucht «Nach Updates suchen» nach einer neueren Version. Gibt es eine, lädt «Version … installieren» sie von der Release-Seite auf GitHub, prüft ihre Signatur und startet File Renamer neu. Auf Wunsch sucht die App bei jedem Start; installiert wird immer erst, wenn du es auslöst.
+In den Einstellungen sucht «Nach Updates suchen» nach einer neueren Version. Gibt es eine, lädt «Version … installieren» sie von der Release-Seite auf GitHub, prüft ihre Signatur und startet Renovo neu. Auf Wunsch sucht die App bei jedem Start und zeigt einen Hinweis, wenn es eine neue Version gibt; ein Klick auf den Hinweis startet das Update. Installiert wird immer erst, wenn du es auslöst.
 
 - Windows (mit `setup.exe` oder `.msi` installiert), macOS und das AppImage unter Linux aktualisieren sich selbst.
 - Die portable Version und Linux-Pakete (`.deb`, `.rpm`) zeigen nur an, dass es eine neue Version gibt, und öffnen die Release-Seite. Portabel: neues ZIP entpacken und den Ordner `data` übernehmen.
@@ -201,8 +203,8 @@ Die Installer liegen danach unter `target/release/bundle`. Weil sich die App sel
 
 ## Lizenz
 
-File Renamer steht unter der [MIT-Lizenz](LICENSE). Die Schriften in `ui/fonts` behalten ihre eigene Lizenz (SIL Open Font License).
+Renovo steht unter der [MIT-Lizenz](LICENSE). Die Schriften in `ui/fonts` behalten ihre eigene Lizenz (SIL Open Font License).
 
 ## Herkunft
 
-File Renamer ist eine eigenständige Neuentwicklung. Der Funktionsumfang orientiert sich an verbreiteten Umbenennungswerkzeugen; Code, Grafiken und Texte anderer Programme sind nicht enthalten. Schriften: Instrument Sans und IBM Plex Mono (SIL Open Font License, siehe `ui/fonts`). RAR-Archive werden mit dem UnRAR-Quelltext von Alexander Roshal gelesen; er darf zum Entpacken von RAR-Archiven verwendet werden, aber nicht, um einen RAR-kompatiblen Packer zu bauen.
+Renovo ist eine eigenständige Neuentwicklung. Der Funktionsumfang orientiert sich an verbreiteten Umbenennungswerkzeugen; Code, Grafiken und Texte anderer Programme sind nicht enthalten. Schriften: Instrument Sans und IBM Plex Mono (SIL Open Font License, siehe `ui/fonts`). RAR-Archive werden mit dem UnRAR-Quelltext von Alexander Roshal gelesen; er darf zum Entpacken von RAR-Archiven verwendet werden, aber nicht, um einen RAR-kompatiblen Packer zu bauen.

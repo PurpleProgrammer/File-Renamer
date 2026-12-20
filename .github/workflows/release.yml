@@ -76,7 +76,7 @@ jobs:
           updaterJsonPreferNsis: true
           tauriScript: npx --yes @tauri-apps/cli@2
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.beta != '' && format('v{0}', inputs.beta) || '' }}
-          releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('File Renamer {0}', github.ref_name) || inputs.beta != '' && format('File Renamer {0} (Beta)', inputs.beta) || '' }}
+          releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('Renovo {0}', github.ref_name) || inputs.beta != '' && format('Renovo {0} (Beta)', inputs.beta) || '' }}
           releaseBody: ${{ inputs.beta != '' && format('Test version from branch {0}, not checked yet.', github.ref_name) || '' }}
           # A beta goes out at once, marked as pre-release; a full release
           # waits as a draft until it is published by hand.
@@ -96,7 +96,7 @@ jobs:
           Copy-Item target/release/file-renamer-app.exe "$folder/File Renamer.exe"
           Copy-Item target/release/file-renamer.exe $folder
           Copy-Item README.md, README.de.md, LICENSE $folder
-          Set-Content "$folder/portable.txt" "With this file next to the program, File Renamer keeps its settings and history in the folder 'data' beside it. Delete the file to use the settings folder of your user account instead."
+          Set-Content "$folder/portable.txt" "With this file next to the program, Renovo keeps its settings and history in the folder 'data' beside it. Delete the file to use the settings folder of your user account instead."
           $zip = "File.Renamer_${version}_x64-portable.zip"
           Compress-Archive -Path $folder -DestinationPath $zip
           "PORTABLE_ZIP=$zip" >> $env:GITHUB_ENV

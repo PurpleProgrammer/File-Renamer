@@ -1,12 +1,14 @@
-# File Renamer
+# Renovo
+
+*Give your files a new name.*
 
 **English** · [Deutsch](README.de.md)
 
-Renames movies, series, music, photos and any other files. File Renamer first shows what each file would be called; nothing changes until you confirm, and every rename can be taken back.
+Renames movies, series, music, photos and any other files. Renovo first shows what each file would be called; nothing changes until you confirm, and every rename can be taken back.
 
-Version 0.8, written in Rust. Desktop app (Tauri) for Windows, macOS and Linux, plus a command line tool. Interface in English and German.
+Version 0.9, written in Rust. Desktop app (Tauri) for Windows, macOS and Linux, plus a command line tool. Interface in English and German. Up to version 0.8 the app was called File Renamer; the command line tool `file-renamer`, the settings folder, the history and the update source stay the same, and an installed copy updates itself to Renovo.
 
-## What version 0.8 does
+## What version 0.9 does
 
 | Area | Where the names come from |
 | --- | --- |
@@ -32,10 +34,10 @@ In all areas:
 - Episode list: “Change episode” under a series file shows all seasons and episodes of the series. An episode can be assigned by hand when the file name gives none or the wrong one; subtitles beside the video follow.
 - Missing episodes: under the list, each series names the broadcast episodes of a season that are not among the files (in the terminal after the preview)
 - Uncertain matches are renamed only after you confirm them, for example `Dune.mkv` without a year (1984 or 2021) or “One Piece” (anime or live action)
-- Entry in the context menu of Windows Explorer (switch it on in the settings): a right click on a folder opens it in File Renamer. On Windows 11 it is under “Show more options”.
+- Entry in the context menu of Windows Explorer (switch it on in the settings): a right click on a folder opens it in Renovo. On Windows 11 it is under “Show more options”.
 - Templates can name what the video file holds: resolution, codecs, audio channels and audio languages, for example `Dune (2021) 1080p H265 DE+EN.mkv`
-- Watched folders (set up in the settings): what arrives there is renamed by itself and, if you like, moved, copied or linked into a target folder, as long as File Renamer is open. A file is touched only once it is completely written. Uncertain matches wait until you confirm them.
-- If you like, File Renamer keeps running as an icon beside the clock after the window is closed and starts with Windows, so that the watched folders are looked after without you (both in the settings)
+- Watched folders (set up in the settings): what arrives there is renamed by itself and, if you like, moved, copied or linked into a target folder, as long as Renovo is open. A file is touched only once it is completely written. Uncertain matches wait until you confirm them.
+- If you like, Renovo keeps running as an icon beside the clock after the window is closed and starts with Windows, so that the watched folders are looked after without you (both in the settings)
 - Music without tags: files that lack title or artist in their tags are recognised by their sound (acoustic fingerprint, looked up at AcoustID.org) and named like tagged ones. Needs your own free AcoustID key, entered in the settings; tags that exist are never overruled.
 - Subtitles: the view “Subtitles” (in the terminal: `file-renamer subtitles`) looks for fitting subtitles at OpenSubtitles.com and saves them beside the video as `Film.en.srt`. You choose the languages and their order; existing files are never overwritten. Needs your own free API key from opensubtitles.com, entered in the settings.
 - Episode lists: the whole list of a series, or the episodes missing from your files, can be saved as CSV, JSON, Markdown or text (in the terminal: `file-renamer episodes`).
@@ -151,11 +153,11 @@ file-renamer config set tmdb-key YOUR_KEY
 
 ## TMDb key
 
-For movies File Renamer needs your own key: create an account at themoviedb.org, then Settings, API. The key is stored only locally in the settings. This product uses the TMDb API but is not endorsed or certified by TMDb.
+For movies Renovo needs your own key: create an account at themoviedb.org, then Settings, API. The key is stored only locally in the settings. This product uses the TMDb API but is not endorsed or certified by TMDb.
 
 ## Portable version
 
-For Windows there is a ZIP beside the installers (`File.Renamer_…_x64-portable.zip`). Unpack it, start `File Renamer.exe`, done; nothing is installed. The folder also holds the command line tool `file-renamer.exe`.
+For Windows there is a ZIP beside the installers (`File.Renamer_…_x64-portable.zip`). Unpack it, start `File Renamer.exe` (the program keeps this file name), done; nothing is installed. The folder also holds the command line tool `file-renamer.exe`.
 
 The file `portable.txt` beside the program switches on portable use: settings, history and the interface's data are then in the subfolder `data`. The folder must therefore be writable, so not under `C:\Program Files`. It needs Microsoft's WebView2 runtime, which comes with Windows 11 and current Windows 10.
 
@@ -163,7 +165,7 @@ On Linux the AppImage runs without installation, on macOS the app from the `.app
 
 ## Updates
 
-In the settings, “Check for updates” looks for a newer version. If there is one, “Install version …” downloads it from the release page on GitHub, checks its signature and starts File Renamer again. If you like, the app checks at every start; nothing is installed until you start it.
+In the settings, “Check for updates” looks for a newer version. If there is one, “Install version …” downloads it from the release page on GitHub, checks its signature and starts Renovo again. If you like, the app checks at every start and shows a note when there is a new version; a click on the note starts the update. Nothing is installed until you start it.
 
 - Windows (installed with `setup.exe` or `.msi`), macOS and the AppImage on Linux update themselves.
 - The portable version and Linux packages (`.deb`, `.rpm`) only say that a new version exists and open the release page. Portable: unpack the new ZIP and take over the folder `data`.
@@ -201,8 +203,8 @@ The installers are then under `target/release/bundle`. Because the app can updat
 
 ## License
 
-File Renamer is released under the [MIT License](LICENSE). The fonts in `ui/fonts` keep their own license (SIL Open Font License).
+Renovo is released under the [MIT License](LICENSE). The fonts in `ui/fonts` keep their own license (SIL Open Font License).
 
 ## Origin
 
-File Renamer is an independent new development. Its range of functions follows common renaming tools; code, graphics and texts of other programs are not included. Fonts: Instrument Sans and IBM Plex Mono (SIL Open Font License, see `ui/fonts`). RAR archives are read with the UnRAR source by Alexander Roshal, which may be used to unpack RAR archives but not to build a RAR compatible archiver.
+Renovo is an independent new development. Its range of functions follows common renaming tools; code, graphics and texts of other programs are not included. Fonts: Instrument Sans and IBM Plex Mono (SIL Open Font License, see `ui/fonts`). RAR archives are read with the UnRAR source by Alexander Roshal, which may be used to unpack RAR archives but not to build a RAR compatible archiver.

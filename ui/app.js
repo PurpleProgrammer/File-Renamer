@@ -1,4 +1,4 @@
-// File Renamer interface. Talks to the Rust core through Tauri commands.
+// Renovo interface. Talks to the Rust core through Tauri commands.
 'use strict';
 
 const MODES = ['movie', 'series', 'music', 'photo', 'general'];
@@ -392,6 +392,7 @@ function show(view) {
   for (const page of ['subtitles', 'archives', 'tracks', 'checksums', 'history', 'settings']) $(`view-${page}`).hidden = view !== page;
 
   if (isRename()) {
+    $('rename-title').textContent = t(`nav.${view}`);
     if (state.settings.last_view !== view) {
       state.settings.last_view = view;
       saveSettings(true);
@@ -1304,7 +1305,7 @@ async function checkUpdate(quiet) {
   try {
     const info = await invoke('update_check');
     state.update = { busy: null, found: info.version ? info : null, error: null, checked: true };
-    if (quiet && info.version) toast(t('update.toast', { v: info.version }));
+    if (quiet && info.version) updateToast(state.update.found);
   } catch (error) {
     state.update = { busy: null, found: null, error: quiet ? null : String(error), checked: false };
   }
@@ -1324,6 +1325,23 @@ async function installUpdate() {
     state.update = { busy: null, found: null, error: String(error), checked: false };
     renderUpdate();
   }
+}
+
+// The note at start that a newer version is there. A click on it starts the update
+// (or opens the release page for a copy that cannot replace itself) and shows the
+// settings, where the progress is reported.
+function updateToast(found) {
+  const run = () => {
+    show('settings');
+    if (found.manual) invoke('open_releases').catch(fail);
+    else installUpdate();
+  };
+  toast(t(found.manual ? 'update.toast_manual' : 'update.toast', { v: found.version }), null, false, {
+    label: t(found.manual ? 'update.page' : 'update.toast_install'),
+    run,
+    whole: true,
+    keep: 30000,
+  });
 }
 
 function updateProgress(progress) {
@@ -1353,6 +1371,10 @@ function renderUpdate() {
 
 function nameTray() {
   invoke('tray_labels', { open: t('tray.open'), quit: t('tray.quit') }).catch(() => {});
+  // An entry in the Explorer menu that is switched on takes the current name and language.
+  invoke('context_menu_get')
+    .then((on) => on && invoke('context_menu_set', { enabled: true, label: t('menu.label') }))
+    .catch(() => {});
 }
 
 function renderBackground() {
@@ -1902,6 +1924,7 @@ function chooser(group) {
 
 function renderRows() {
   const has = state.items.length > 0;
+  $('rename-count').textContent = !has ? '' : state.items.length === 1 ? t('rename.count_1') : t('rename.count', { n: state.items.length });
   $('rename-empty').hidden = has;
   $('rename-table').hidden = !has;
   const rows = $('rename-rows');
@@ -2130,7 +2153,8 @@ function debounceRefresh() {
 
 function renderOutput() {
   const button = $('output');
-  button.textContent = state.output ? t('output.set', { name: baseName(state.output) }) : t('output.same');
+  // The field is labelled as the target folder, so the button names only the place.
+  button.textContent = state.output ? baseName(state.output) : t('output.here');
   button.title = state.output ? `${state.output}\n${t('output.reset')}: Shift` : '';
 }
 
@@ -2308,22 +2332,32 @@ async function verifySums() {
 // ---------- Toast ----------
 
 let toastTimer;
-function toast(text, undoId, isError) {
+// `undoId` offers to take a run back. `extra` offers another action instead:
+// { label, run, whole (the whole note is clickable), keep (milliseconds shown) }.
+function toast(text, undoId, isError, extra) {
   clearTimeout(toastTimer);
   const box = $('toast');
   box.classList.toggle('error', !!isError);
   $('toast-text').textContent = text;
   const button = $('toast-action');
-  button.hidden = !undoId;
-  if (undoId) {
-    button.textContent = t('toast.undo');
-    button.onclick = () => {
-      box.hidden = true;
-      undo(undoId);
+  const action = extra || (undoId ? { label: t('toast.undo'), run: () => undo(undoId) } : null);
+  button.hidden = !action;
+  const take = () => {
+    clearTimeout(toastTimer);
+    box.hidden = true;
+    action.run();
+  };
+  if (action) {
+    button.textContent = action.label;
+    button.onclick = (event) => {
+      event.stopPropagation();
+      take();
     };
   }
+  box.classList.toggle('clickable', !!action?.whole);
+  box.onclick = action?.whole ? take : null;
   box.hidden = false;
-  toastTimer = setTimeout(() => (box.hidden = true), undoId ? 12000 : 6000);
+  toastTimer = setTimeout(() => (box.hidden = true), action?.keep || (undoId ? 12000 : 6000));
 }
 
 function fail(error) {
