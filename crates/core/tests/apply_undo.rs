@@ -19,6 +19,7 @@ impl Http for NoHttp {
 fn apply_and_undo_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     std::env::set_var("FILE_RENAMER_HOME", dir.path().join("home"));
+    std::env::set_var("XDG_DATA_HOME", dir.path().join("data"));
     let work = dir.path().join("work");
     fs::create_dir(&work).unwrap();
     let a = work.join("a_one.txt");
@@ -101,4 +102,35 @@ fn apply_and_undo_roundtrip() {
     let done = apply(&upper, Action::Move, OnConflict::Skip, false);
     assert_eq!(done.done.len(), 2);
     assert!(work.join("A_ONE.txt").exists());
+
+    // Overwrite: the replaced file goes to the recycle bin, and the undo
+    // brings it back from there.
+    let older = dir.path().join("out/work/a one.txt");
+    fs::write(&older, b"older").unwrap();
+    req.output = Some(dir.path().join("out"));
+    req.template = Some("{folder}/{fn}".into());
+    req.rules = vec![Rule::Replace {
+        find: "_".into(),
+        with: " ".into(),
+        regex: false,
+        case_sensitive: false,
+    }];
+    let a = work.join("A_ONE.txt");
+    req.files = vec![a.clone()];
+    req.rules.push(Rule::Case {
+        mode: file_renamer_core::rules::CaseMode::Lower,
+    });
+    let replace = preview(&req, &NoHttp).unwrap();
+    assert_eq!(replace[0].status, Status::Conflict);
+    let replaced = apply(&replace, Action::Move, OnConflict::Overwrite, false);
+    assert!(replaced.done[0].replaced, "{:?}", replaced);
+    assert_ne!(fs::read(&older).unwrap(), b"older");
+    let report = undo(replaced.history_id.as_deref()).unwrap();
+    assert!(
+        report.failed.is_empty() && report.in_trash.is_empty(),
+        "{:?}",
+        report
+    );
+    assert_eq!(fs::read(&older).unwrap(), b"older");
+    assert!(a.exists());
 }

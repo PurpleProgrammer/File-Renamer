@@ -1,12 +1,17 @@
 [package]
 name = "file-renamer-cli"
-description = "Command line interface of File Renamer."
+description = "Command line interface of Renovo."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 repository.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "renovo"
+path = "src/main.rs"
+
+# The name up to version 0.9, kept for scripts that still call it.
 [[bin]]
 name = "file-renamer"
 path = "src/main.rs"

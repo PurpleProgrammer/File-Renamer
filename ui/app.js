@@ -83,6 +83,7 @@ let dialog;
 // ---------- Start ----------
 
 async function start() {
+  catchUiErrors();
   const tauri = window.__TAURI__;
   if (tauri) {
     invoke = tauri.core.invoke;
@@ -132,6 +133,8 @@ async function start() {
   const given = await invoke('startup_paths');
   if (given.length) addPaths(given);
   if (state.settings.check_updates) checkUpdate(true);
+  if (!state.settings.welcomed) openWelcome();
+  else offerCrashReport();
 }
 
 function dropZone() {
@@ -144,6 +147,8 @@ function dropZone() {
 }
 
 function bind() {
+  bindReport();
+  bindWelcome();
   document.querySelectorAll('.rail-item').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
   document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => pick(b.dataset.pick)));
 
@@ -1077,14 +1082,18 @@ async function applyTracks() {
   if (box.busy || (byPreset ? !preset : !box.model)) return;
   box.busy = true;
   const layout = box.layout.map((w) => ({ ...w, language: w.language.trim(), name: w.name.trim() }));
+  // One history entry for the whole batch, so that one click takes it all back.
+  let run = null;
   for (const row of box.rows) {
     if (byPreset ? !(arrangeable(row) && row.plan?.changes) : row.state !== 'ready') continue;
     Object.assign(row, { state: 'working', percent: null });
     renderTracks();
     try {
-      const outcome = byPreset
-        ? await invoke('tracks_apply_preset', { path: row.path, preset, output: box.output })
-        : await invoke('tracks_apply', { path: row.path, model: box.model.tracks, layout, output: box.output });
+      const result = byPreset
+        ? await invoke('tracks_apply_preset', { path: row.path, preset, output: box.output, run })
+        : await invoke('tracks_apply', { path: row.path, model: box.model.tracks, layout, output: box.output, run });
+      const outcome = result.outcome;
+      run = result.run || run;
       const target = box.output ? `${box.output}/${baseName(row.path)}` : row.path;
       Object.assign(row, { state: 'done', outcome, target, error: null });
     } catch (error) {
@@ -1095,7 +1104,7 @@ async function applyTracks() {
   renderTracks();
   const done = box.rows.filter((row) => row.state === 'done').length;
   const failed = box.rows.filter((row) => row.state === 'failed').length;
-  toast(t(failed ? 'trk.toast_partial' : 'trk.toast', { n: done, f: failed }), null, failed > 0);
+  toast(t(failed ? 'trk.toast_partial' : 'trk.toast', { n: done, f: failed }), run, failed > 0);
 }
 
 function trackReason(code) {
@@ -2224,6 +2233,156 @@ async function undo(id) {
   else refresh();
 }
 
+// ---------- Introduction ----------
+
+const welcome = { step: 0, steps: 4 };
+
+function openWelcome() {
+  welcome.step = 0;
+  $('welcome-ui').value = state.settings.ui_language || document.documentElement.lang || 'en';
+  $('welcome-tmdb').value = state.settings.tmdb_key || '';
+  $('welcome-acoustid').value = state.settings.acoustid_key || '';
+  renderWelcome();
+  $('welcome').showModal();
+}
+
+function renderWelcome() {
+  const { step, steps } = welcome;
+  document.querySelectorAll('.welcome-step').forEach((section) => {
+    section.hidden = Number(section.dataset.step) !== step;
+  });
+  document.querySelectorAll('.welcome-steps span').forEach((bar, i) => bar.classList.toggle('on', i <= step));
+  $('welcome-count').textContent = t('welcome.count', { n: step + 1, of: steps });
+  $('welcome-back').hidden = step === 0;
+  $('welcome-next').textContent = t(step === steps - 1 ? 'welcome.done' : 'welcome.next');
+  if (step === 3) renderWelcomeTools();
+}
+
+async function renderWelcomeTools() {
+  const tools = await askTools();
+  const status = $('welcome-mkv');
+  status.className = `welcome-status ${tools ? 'found' : 'missing'}`;
+  status.textContent = tools
+    ? t('settings.mkvtoolnix_found', { version: tools[1] || 'MKVToolNix', folder: tools[0] })
+    : t('welcome.mkv_missing');
+  $('welcome-mkv-get').hidden = !!tools;
+  $('welcome-mkv-again').hidden = !!tools;
+}
+
+// Finished or skipped: what was entered is kept, and the introduction does not come again.
+async function closeWelcome() {
+  Object.assign(state.settings, {
+    welcomed: true,
+    ui_language: $('welcome-ui').value,
+    tmdb_key: $('welcome-tmdb').value.trim(),
+    acoustid_key: $('welcome-acoustid').value.trim(),
+  });
+  await saveSettings();
+  $('welcome').close();
+}
+
+function bindWelcome() {
+  $('welcome-ui').addEventListener('change', () => {
+    setLanguage($('welcome-ui').value);
+    renderWelcome();
+  });
+  $('welcome-next').addEventListener('click', () => {
+    if (welcome.step === welcome.steps - 1) return closeWelcome();
+    welcome.step += 1;
+    renderWelcome();
+  });
+  $('welcome-back').addEventListener('click', () => {
+    welcome.step = Math.max(0, welcome.step - 1);
+    renderWelcome();
+  });
+  $('welcome-skip').addEventListener('click', closeWelcome);
+  // Esc closes it like skipping.
+  $('welcome').addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closeWelcome();
+  });
+  $('welcome').addEventListener('close', () => {
+    nameTray();
+    buildRuleMenu();
+    show(state.view);
+    offerCrashReport();
+  });
+  $('welcome-mkv-again').addEventListener('click', () => {
+    state.tracks.tools = undefined;
+    renderWelcomeTools();
+  });
+  document.querySelectorAll('[data-link]').forEach((button) =>
+    button.addEventListener('click', () => invoke('open_link', { name: button.dataset.link }).catch(fail)),
+  );
+}
+
+// ---------- Problem reports ----------
+
+// Script errors in the window are noted for the next report; the app goes on.
+function catchUiErrors() {
+  const note = (line) => {
+    try {
+      invoke?.('ui_error', { line: String(line).slice(0, 500) }).catch(() => {});
+    } catch {
+      // Without the app there is nowhere to note it.
+    }
+  };
+  window.addEventListener('error', (event) => note(`${event.message} (${baseName(event.filename || '')}:${event.lineno || 0})`));
+  window.addEventListener('unhandledrejection', (event) => note(`Unhandled: ${event.reason?.message || event.reason}`));
+}
+
+let report = null;
+
+function openReport(title, lead, text, id) {
+  report = { id, text, title };
+  $('report-title').textContent = title;
+  $('report-lead').textContent = lead;
+  $('report-text').textContent = text;
+  $('report').showModal();
+}
+
+async function closeReport() {
+  $('report').close();
+}
+
+// Renovo crashed last time: offer the report once.
+async function offerCrashReport() {
+  const pending = await invoke('crash_pending').catch(() => null);
+  if (!pending) return;
+  openReport(t('report.crash_title'), t('report.crash_lead'), pending.text, pending.id);
+}
+
+async function reportProblem() {
+  const about = await invoke('crash_about').catch(() => '');
+  openReport(t('report.problem_title'), t('report.problem_lead'), about, null);
+}
+
+function bindReport() {
+  $('report-problem').addEventListener('click', reportProblem);
+  $('report-close').addEventListener('click', closeReport);
+  $('report-copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(report.text);
+      toast(t('report.copied'));
+    } catch (error) {
+      fail(error);
+    }
+  });
+  $('report-send').addEventListener('click', async () => {
+    const first = report.text.split('\n').find((line) => line.startsWith('Panic')) || '';
+    const title = report.id ? `Crash: ${first.replace(/^Panic in thread '[^']*' at /, '').slice(0, 80)}` : 'Problem: ';
+    try {
+      await invoke('crash_send', { title, text: report.text });
+    } catch (error) {
+      fail(error);
+    }
+  });
+  // However it is closed, a crash report is not offered again.
+  $('report').addEventListener('close', () => {
+    if (report?.id) invoke('crash_seen', { id: report.id }).catch(() => {});
+  });
+}
+
 // ---------- History ----------
 
 async function renderHistory() {
@@ -2251,7 +2410,11 @@ async function renderHistory() {
     const changes = el('div', 'changes');
     for (const change of entry.changes) {
       const row = el('div', 'change');
-      row.append(`${baseName(change.from)}  →  `, el('b', '', baseName(change.to)));
+      if (entry.action === 'tracks' && change.from === change.to) {
+        row.append(el('b', '', baseName(change.to)), `  ${t(change.replaced ? 'history.tracks_new' : 'history.tracks_edit')}`);
+      } else {
+        row.append(`${baseName(change.from)}  →  `, el('b', '', baseName(change.to)));
+      }
       row.title = `${change.from}\n${change.to}`;
       changes.append(row);
     }

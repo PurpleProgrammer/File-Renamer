@@ -1,4 +1,5 @@
-//! `file-renamer` command line.
+//! `renovo` command line. Also built as `file-renamer`, its name up to
+//! version 0.9, so that scripts keep working for now.
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use file_renamer_core::archive;
@@ -19,7 +20,7 @@ use std::process::ExitCode;
 
 #[derive(Parser)]
 #[command(
-    name = "file-renamer",
+    name = "renovo",
     version,
     about = "Rename movies, series, music, photos and any other files."
 )]
@@ -414,7 +415,23 @@ enum ConfigCommand {
     Set { key: String, value: String },
 }
 
+/// Started under the old name: say once per call that it changed.
+fn old_name_note() {
+    let called = std::env::args_os()
+        .next()
+        .map(PathBuf::from)
+        .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_lowercase()));
+    if called.as_deref() == Some("file-renamer") {
+        eprintln!(
+            "Note: file-renamer is now called renovo. The old name still works for now, \
+             but will go away in a later version."
+        );
+    }
+}
+
 fn main() -> ExitCode {
+    file_renamer_core::crash::install("Renovo command line");
+    old_name_note();
     match run(Cli::parse()) {
         Ok(code) => code,
         Err(message) => {
@@ -437,7 +454,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::History => {
             let entries = history::load();
             if entries.is_empty() {
-                println!("No renames recorded yet.");
+                println!("Nothing recorded yet.");
             }
             for e in entries.iter().rev() {
                 let state = if e.undone { "undone" } else { "active" };
@@ -456,7 +473,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             let report =
                 history::undo(id.as_deref()).map_err(|e| match e.to_string().as_str() {
                     "nothing_to_undo" => "There is nothing to undo.".to_string(),
-                    "already_undone" => "This rename was already undone.".to_string(),
+                    "already_undone" => "This was already undone.".to_string(),
                     other => other.to_string(),
                 })?;
             println!("Restored {} files from {}.", report.restored, report.id);
@@ -597,15 +614,13 @@ fn watch(args: WatchArgs) -> Result<ExitCode, String> {
                 );
             }
             if let Some(id) = &pass.history_id {
-                println!("  Take it back with: file-renamer undo {id}");
+                println!("  Take it back with: renovo undo {id}");
             }
             for waiting in &pass.waiting {
                 if said.insert((waiting.path.clone(), waiting.reason.clone())) {
                     let reason = match waiting.reason.as_str() {
-                        "unsure" => {
-                            "uncertain match; choose it in the app or with `file-renamer rename`"
-                                .to_string()
-                        }
+                        "unsure" => "uncertain match; choose it in the app or with `renovo rename`"
+                            .to_string(),
                         other => explain(other),
                     };
                     println!(
@@ -780,7 +795,7 @@ fn rename(args: RenameArgs) -> Result<ExitCode, String> {
         eprintln!("Failed {}: {reason}", f.path.display());
     }
     if let Some(id) = &report.history_id {
-        println!("Take it back with: file-renamer undo {id}");
+        println!("Take it back with: renovo undo {id}");
     }
     Ok(if report.failed.is_empty() {
         ExitCode::SUCCESS
@@ -806,7 +821,7 @@ fn explain(detail: &str) -> String {
     let (code, rest) = detail.split_once(':').unwrap_or((detail, ""));
     match code {
         "missing_api_key" => {
-            "TMDb key missing. Set it with: file-renamer config set tmdb-key <KEY>".into()
+            "TMDb key missing. Set it with: renovo config set tmdb-key <KEY>".into()
         }
         "api_key_rejected" => "TMDb rejected the key".into(),
         "offline" => "the online source could not be reached".into(),
@@ -819,7 +834,7 @@ fn explain(detail: &str) -> String {
         "no_episode_number" => "no season and episode in the file name".into(),
         "movies_need_tmdb" => "movies need --source tmdb".into(),
         "missing_values" => format!("no value for: {rest}"),
-        "no_tags" => "the file has no tags; with an AcoustID key it is recognised by its sound (file-renamer config set acoustid-key <KEY>)".into(),
+        "no_tags" => "the file has no tags; with an AcoustID key it is recognised by its sound (renovo config set acoustid-key <KEY>)".into(),
         "not_recognised" => "the file has no tags, and AcoustID does not know its sound".into(),
         "acoustid_key_rejected" => "AcoustID rejected the request; check the key".into(),
         "unreadable" => "the file could not be read".into(),
@@ -937,7 +952,7 @@ fn explain_subtitles(reason: &str) -> String {
     let code = reason.split(':').next().unwrap_or(reason);
     match code {
         "subtitle_key_missing" => {
-            "OpenSubtitles key missing. Set it with: file-renamer config set opensubtitles-key <KEY>"
+            "OpenSubtitles key missing. Set it with: renovo config set opensubtitles-key <KEY>"
                 .into()
         }
         "subtitle_key_rejected" => {
@@ -1271,7 +1286,7 @@ fn change_tracks(args: TracksArgs) -> Result<ExitCode, String> {
             Some(name) => track_presets::find(&saved.track_presets, name)
                 .cloned()
                 .ok_or_else(|| {
-                    format!("There is no preset \"{name}\". See: file-renamer presets list")
+                    format!("There is no preset \"{name}\". See: renovo presets list")
                 })?,
             None => Preset::default(),
         };
@@ -1361,6 +1376,7 @@ fn change_tracks(args: TracksArgs) -> Result<ExitCode, String> {
     }
     let without_trash = args.no_trash || saved.replace_without_trash;
     let (mut done, mut failed) = (0, 0);
+    let mut run: Option<String> = None;
     for path in &files {
         let result = tracks::apply(
             &tools,
@@ -1377,9 +1393,15 @@ fn change_tracks(args: TracksArgs) -> Result<ExitCode, String> {
             eprint!("\r");
         }
         match result {
-            Ok(outcome) => {
+            Ok(applied) => {
                 done += 1;
-                let what = match outcome {
+                if let Some(change) = applied.change {
+                    match history::note_tracks(run.as_deref(), change) {
+                        Ok(id) => run = Some(id),
+                        Err(e) => eprintln!("Not written to the history: {e}"),
+                    }
+                }
+                let what = match applied.outcome {
                     Outcome::Unchanged => "already so",
                     Outcome::Edited => "changed",
                     Outcome::Remuxed => "written anew",
@@ -1393,6 +1415,9 @@ fn change_tracks(args: TracksArgs) -> Result<ExitCode, String> {
         }
     }
     println!("\nDone: {done} files, {failed} failed.");
+    if let Some(id) = &run {
+        println!("Take it back with: renovo undo {id}");
+    }
     Ok(if failed > 0 {
         ExitCode::from(1)
     } else {
@@ -1481,6 +1506,7 @@ fn arrange_by_preset(
     }
     let without_trash = args.no_trash || replace_without_trash;
     let (mut done, mut failed) = (0, 0);
+    let mut run: Option<String> = None;
     for (path, rewrite) in open {
         let result =
             tracks::apply_preset(tools, path, preset, output.as_deref(), without_trash, |n| {
@@ -1490,9 +1516,15 @@ fn arrange_by_preset(
             eprint!("\r");
         }
         match result {
-            Ok(outcome) => {
+            Ok(applied) => {
                 done += 1;
-                let what = match outcome {
+                if let Some(change) = applied.change {
+                    match history::note_tracks(run.as_deref(), change) {
+                        Ok(id) => run = Some(id),
+                        Err(e) => eprintln!("Not written to the history: {e}"),
+                    }
+                }
+                let what = match applied.outcome {
                     Outcome::Unchanged => "already so",
                     Outcome::Edited => "changed",
                     Outcome::Remuxed => "written anew",
@@ -1506,6 +1538,9 @@ fn arrange_by_preset(
         }
     }
     println!("\nDone: {done} files, {failed} failed.");
+    if let Some(id) = &run {
+        println!("Take it back with: renovo undo {id}");
+    }
     Ok(if failed > 0 {
         ExitCode::from(1)
     } else {
@@ -1548,7 +1583,7 @@ fn presets(cmd: PresetsCommand) -> Result<ExitCode, String> {
     match cmd {
         PresetsCommand::List => {
             if s.track_presets.is_empty() {
-                println!("No presets saved yet. Save one with: file-renamer presets save NAME --audio de+default,en");
+                println!("No presets saved yet. Save one with: renovo presets save NAME --audio de+default,en");
             }
             for preset in &s.track_presets {
                 println!("{}", describe_preset(preset));
@@ -1595,7 +1630,7 @@ fn presets(cmd: PresetsCommand) -> Result<ExitCode, String> {
 
 fn explain_tracks(reason: &str) -> String {
     match reason {
-        "no_mkvtoolnix" => "MKVToolNix is not installed (mkvtoolnix.download), or set its folder: file-renamer config set mkvtoolnix-path <folder>".into(),
+        "no_mkvtoolnix" => "MKVToolNix is not installed (mkvtoolnix.download), or set its folder: renovo config set mkvtoolnix-path <folder>".into(),
         "different_tracks" => "holds other tracks than the first file, left alone".into(),
         "not_matroska" => "not a Matroska file".into(),
         "nothing_kept" => "at least one track has to stay".into(),
@@ -1609,7 +1644,7 @@ fn explain_tracks(reason: &str) -> String {
 fn explain_archive(reason: &str) -> String {
     match reason {
         "needs_password" => {
-            "protected by a password; unpack it with: file-renamer extract --password".into()
+            "protected by a password; unpack it with: renovo extract --password".into()
         }
         "wrong_password" => "the password is wrong".into(),
         "missing_volume" => "a volume of the archive is missing or cannot be opened".into(),

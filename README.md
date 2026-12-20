@@ -6,9 +6,11 @@
 
 Renames movies, series, music, photos and any other files. Renovo first shows what each file would be called; nothing changes until you confirm, and every rename can be taken back.
 
-Version 0.9, written in Rust. Desktop app (Tauri) for Windows, macOS and Linux, plus a command line tool. Interface in English and German. Up to version 0.8 the app was called File Renamer; the command line tool `file-renamer`, the settings folder, the history and the update source stay the same, and an installed copy updates itself to Renovo.
+Version 1.0, written in Rust. Desktop app (Tauri) for Windows, macOS and Linux, plus the command line tool `renovo`. Interface in English and German. Project page: [purpleprogrammer.github.io/Renovo](https://purpleprogrammer.github.io/Renovo/). All changes: [CHANGELOG.md](CHANGELOG.md).
 
-## What version 0.9 does
+Up to version 0.8 the app was called File Renamer. Settings folder, history and update source stay the same, and an installed copy updates itself. The command line tool was called `file-renamer`; that name still works for now and points to `renovo`.
+
+## What version 1.0 does
 
 | Area | Where the names come from |
 | --- | --- |
@@ -25,7 +27,7 @@ In all areas:
 - Rename, copy, hard link or symbolic link, or only test
 - Target folder and subfolders through the template (`/` starts a folder)
 - Names that are taken or used twice are detected: skip, number or replace. A replaced file goes to the recycle bin. On drives without a recycle bin (network drive, memory stick) nothing is replaced unless a setting (`--no-trash` in the terminal) allows it; the existing file is then deleted for good
-- History with undo, also after a restart
+- History with undo of every rename and every track change, also after a restart. A file that a rename replaced, or that “Tracks” wrote anew, comes back from the recycle bin (Windows and Linux)
 - Subtitles keep language and kind (`Movie.de.srt`, `Movie.de.forced.srt`)
 - Title, season and year from the folder name when the file name lacks them (`Inception (2010)/movie.mkv`, `Dark/Season 2/E05.mkv`)
 - Series without `S01E02` in the name: running number (`One Piece - 1071`), season and episode written together (`Game of Thrones - 301`) or broadcast date (`The.Daily.Show.2024.03.14`)
@@ -39,13 +41,15 @@ In all areas:
 - Watched folders (set up in the settings): what arrives there is renamed by itself and, if you like, moved, copied or linked into a target folder, as long as Renovo is open. A file is touched only once it is completely written. Uncertain matches wait until you confirm them.
 - If you like, Renovo keeps running as an icon beside the clock after the window is closed and starts with Windows, so that the watched folders are looked after without you (both in the settings)
 - Music without tags: files that lack title or artist in their tags are recognised by their sound (acoustic fingerprint, looked up at AcoustID.org) and named like tagged ones. Needs your own free AcoustID key, entered in the settings; tags that exist are never overruled.
-- Subtitles: the view “Subtitles” (in the terminal: `file-renamer subtitles`) looks for fitting subtitles at OpenSubtitles.com and saves them beside the video as `Film.en.srt`. You choose the languages and their order; existing files are never overwritten. Needs your own free API key from opensubtitles.com, entered in the settings.
-- Episode lists: the whole list of a series, or the episodes missing from your files, can be saved as CSV, JSON, Markdown or text (in the terminal: `file-renamer episodes`).
-- Unpack archives: the view “Unpack” (`file-renamer extract` in the terminal) unpacks ZIP, 7z and RAR, also RAR in several volumes and archives with a password. Existing files are never overwritten; if you like, the unpacked archive goes to the recycle bin. Watched folders can unpack what arrives and then rename it.
-- Audio and subtitle tracks: the view “Tracks” (`file-renamer tracks` in the terminal) reorders the tracks of many MKV files at once, removes tracks and sets default, forced, language and name. You arrange the first file; all files with the same tracks follow, others are left alone. Or you save a preset with rules by language (“German first, then English; German subtitles forced”) and apply it to whole seasons, even when single episodes hold other tracks. When only marks, language or name change, the files are adjusted in place. When the order changes, each file is written anew and the original goes to the recycle bin (or stays, when a target folder is chosen). Needs [MKVToolNix](https://mkvtoolnix.download/); it is found by itself, otherwise enter its folder in the settings.
+- Subtitles: the view “Subtitles” (in the terminal: `renovo subtitles`) looks for fitting subtitles at OpenSubtitles.com and saves them beside the video as `Film.en.srt`. You choose the languages and their order; existing files are never overwritten. Needs your own free API key from opensubtitles.com, entered in the settings.
+- Episode lists: the whole list of a series, or the episodes missing from your files, can be saved as CSV, JSON, Markdown or text (in the terminal: `renovo episodes`).
+- Unpack archives: the view “Unpack” (`renovo extract` in the terminal) unpacks ZIP, 7z and RAR, also RAR in several volumes and archives with a password. Existing files are never overwritten; if you like, the unpacked archive goes to the recycle bin. Watched folders can unpack what arrives and then rename it.
+- Audio and subtitle tracks: the view “Tracks” (`renovo tracks` in the terminal) reorders the tracks of many MKV files at once, removes tracks and sets default, forced, language and name. You arrange the first file; all files with the same tracks follow, others are left alone. Or you save a preset with rules by language (“German first, then English; German subtitles forced”) and apply it to whole seasons, even when single episodes hold other tracks. When only marks, language or name change, the files are adjusted in place. When the order changes, each file is written anew and the original goes to the recycle bin (or stays, when a target folder is chosen). Needs [MKVToolNix](https://mkvtoolnix.download/); it is found by itself, otherwise enter its folder in the settings.
 - Placeholders explain themselves: rest the pointer on a placeholder under the name template and it says what it stands for
 - Updates in the settings: “Check for updates” asks the release page; one click downloads the new version, checks its signature and starts again. Beta versions on request (see [Updates](#updates))
 - If a run breaks off, what was already renamed stays in the history and can be undone
+- A short introduction at the first start asks for the keys and checks for MKVToolNix; everything is in the settings too
+- Crash reports: after a crash the app shows the report on the next start, to copy or to open as a GitHub issue. Nothing is sent by itself. Settings → System → “Report a problem”
 
 ## Name templates
 
@@ -73,83 +77,83 @@ Examples: `{n} ({y})`, `{n} ({y})[ {vf}][ {vc}][ {lang|upper}]`, `{n}/Season {s:
 ## Command line
 
 ```bash
-file-renamer rename "D:\Movies" --mode movie --action test
+renovo rename "D:\Movies" --mode movie --action test
 ```
 
 ```bash
-file-renamer rename "D:\Series\Dark" --mode series --format "{n}/Season {s:02}/{n} - {S00E00} - {t}"
+renovo rename "D:\Series\Dark" --mode series --format "{n}/Season {s:02}/{n} - {S00E00} - {t}"
 ```
 
 ```bash
-file-renamer rename "D:\Music" --mode music --recursive --format "{albumartist}/{album}/{track:02} {title}"
+renovo rename "D:\Music" --mode music --recursive --format "{albumartist}/{album}/{track:02} {title}"
 ```
 
 ```bash
-file-renamer rename "D:\Scans" --replace "scan_=Receipt " --number
+renovo rename "D:\Scans" --replace "scan_=Receipt " --number
 ```
 
 ```bash
-file-renamer rename "D:\Movies\Dune.mkv" --mode movie --id 841
+renovo rename "D:\Movies\Dune.mkv" --mode movie --id 841
 ```
 
 For an uncertain match the preview lists the possibilities with their number. `--id` fixes the match, `--accept-unsure` takes the first one each time.
 
 ```bash
-file-renamer watch "D:\Downloads\Series" --mode series --output "E:\Series" --action hardlink
+renovo watch "D:\Downloads\Series" --mode series --output "E:\Series" --action hardlink
 ```
 
 `watch` runs until you stop it with Ctrl+C and looks every 30 seconds. Without a folder it watches the folders from the app's settings. Only one program watches at a time: either the app or the command line.
 
 ```bash
-file-renamer subtitles "D:\Movies" --recursive --lang en,de
+renovo subtitles "D:\Movies" --recursive --lang en,de
 ```
 
-Fetches a subtitle for every video that has none yet, in the first of the languages that is on offer. `--list` only shows what is on offer. Set the key once with `file-renamer config set opensubtitles-key <KEY>`.
+Fetches a subtitle for every video that has none yet, in the first of the languages that is on offer. `--list` only shows what is on offer. Set the key once with `renovo config set opensubtitles-key <KEY>`.
 
 ```bash
-file-renamer episodes "Dark" --season 1 --output dark.csv
+renovo episodes "Dark" --season 1 --output dark.csv
 ```
 
 Saves the episode list of a series; the file ending chooses the format (`.csv`, `.json`, `.md`, `.txt`). Without `--output` the list is printed.
 
 ```bash
-file-renamer extract "D:\Downloads" --recursive --delete
+renovo extract "D:\Downloads" --recursive --delete
 ```
 
 Unpacks every archive in the folder beside itself and moves each archive to the recycle bin once it is completely unpacked. `--password` opens protected archives, `--output` sets another target folder.
 
 ```bash
-file-renamer tracks "D:\Series\Dark\Season 1"
+renovo tracks "D:\Series\Dark\Season 1"
 ```
 
 Shows the tracks of the first file with their numbers, and how many files hold the same tracks.
 
 ```bash
-file-renamer tracks "D:\Series\Dark\Season 1" --order 2,1,4,3 --default 2,4 --forced none --drop 5
+renovo tracks "D:\Series\Dark\Season 1" --order 2,1,4,3 --default 2,4 --forced none --drop 5
 ```
 
 Swaps the two audio tracks and the two subtitles, makes tracks 2 and 4 the default, clears “forced” on all subtitles and removes track 5, in every file with the same tracks. The tracks named only swap the places they already had; the video stays in front. `--lang 2=de` and `--name 2=German` set language and name, `--output` writes the changed files into another folder and leaves the originals.
 
 ```bash
-file-renamer presets save "German first" --audio de+default,en --subtitles de~forced+forced,de --other-subtitles drop
-file-renamer tracks "D:\Series" --recursive --preset "German first"
+renovo presets save "German first" --audio de+default,en --subtitles de~forced+forced,de --other-subtitles drop
+renovo tracks "D:\Series" --recursive --preset "German first"
 ```
 
 A preset arranges by language instead of position, so it also fits files whose tracks differ a little. Each rule is `LANG[~NAME]` with `+default`, `+forced` or `+drop`: `de` also takes `de-CH` and `ger`, `~forced` only tracks whose name contains “forced”, `*~Commentary+drop` removes every commentary track. Tracks come in the order of the rules; `--other-audio` and `--other-subtitles` (`keep` or `drop`) decide about the rest. A rule that finds nothing is skipped and shown. `presets list` shows the saved presets, `presets remove NAME` deletes one. The app uses the same presets (view “Tracks”, “By preset”).
 
 ```bash
-file-renamer undo
+renovo undo
 ```
 
 ```bash
-file-renamer check create "D:\Movies" --algo sha256
+renovo check create "D:\Movies" --algo sha256
 ```
 
 ```bash
-file-renamer config set tmdb-key YOUR_KEY
+renovo config set tmdb-key YOUR_KEY
 ```
 
-`file-renamer --help` shows all commands.
+`renovo --help` shows all commands.
 
 ## TMDb key
 
@@ -157,7 +161,7 @@ For movies Renovo needs your own key: create an account at themoviedb.org, then 
 
 ## Portable version
 
-For Windows there is a ZIP beside the installers (`File.Renamer_…_x64-portable.zip`). Unpack it, start `File Renamer.exe` (the program keeps this file name), done; nothing is installed. The folder also holds the command line tool `file-renamer.exe`.
+For Windows there is a ZIP beside the installers (`File.Renamer_…_x64-portable.zip`). Unpack it, start `File Renamer.exe` (the program keeps this file name), done; nothing is installed. The folder also holds the command line tool `renovo.exe` (and `file-renamer.exe` under its old name).
 
 The file `portable.txt` beside the program switches on portable use: settings, history and the interface's data are then in the subfolder `data`. The folder must therefore be writable, so not under `C:\Program Files`. It needs Microsoft's WebView2 runtime, which comes with Windows 11 and current Windows 10.
 
@@ -197,8 +201,17 @@ The installers are then under `target/release/bundle`. Because the app can updat
 - `src-tauri`: desktop app, a thin layer over the core
 - `ui`: interface (HTML, CSS, JavaScript without a build step)
 
-## Planned until 1.0
+## Install with winget
 
+```powershell
+winget install PurpleProgrammer.Renovo
+```
+
+Available once the 1.0 package has been accepted into the Windows Package Manager.
+
+## Planned
+
+- Signed Windows installers (SignPath Foundation), so that SmartScreen no longer warns
 - Anime (AniDB)
 
 ## License

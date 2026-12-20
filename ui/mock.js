@@ -46,6 +46,7 @@
     tmdb_key: 'demo',
     language: 'de',
     ui_language: params.get('lang') || '',
+    welcomed: !params.has('welcome'),
     series_source: 'tmdb',
     action: 'move',
     on_conflict: 'skip',
@@ -65,6 +66,16 @@
     ],
   };
   const history = [
+    {
+      id: '20261219-211000-300',
+      time: '2026-12-19 21:10:00',
+      action: 'tracks',
+      undone: false,
+      changes: [
+        { from: `${dir}/Dark S01E01.mkv`, to: `${dir}/Dark S01E01.mkv`, tracks: [] },
+        { from: `${dir}/Dark S01E02.mkv`, to: `${dir}/Dark S01E02.mkv`, replaced: true, tracks: [] },
+      ],
+    },
     {
       id: '20261204-201500-120',
       time: '2026-12-04 20:15:00',
@@ -183,8 +194,8 @@
       if (a.path.endsWith('5.mkv')) list.splice(2, 1);
       return list;
     },
-    tracks_apply: (a) => new Promise((resolve) => setTimeout(() => resolve('remuxed'), 400)),
-    tracks_apply_preset: (a) => new Promise((resolve) => setTimeout(() => resolve('remuxed'), 400)),
+    tracks_apply: (a) => new Promise((resolve) => setTimeout(() => resolve({ outcome: 'remuxed', run: 'mock-run' }), 400)),
+    tracks_apply_preset: (a) => new Promise((resolve) => setTimeout(() => resolve({ outcome: 'remuxed', run: 'mock-run' }), 400)),
     // A rough copy of the core's arrangement, enough to look at.
     tracks_plan: (a) => {
       const { tracks, preset } = a;
@@ -245,6 +256,15 @@
     }),
     history_list: () => history,
     history_undo: (a) => ({ id: a.id, restored: 2, failed: [] }),
+    crash_pending: () => (params.has('crash') ? {
+      id: 'crash-20261220-153012-123.txt',
+      text: "Renovo app 1.0.0-beta.1\nSystem: windows x86_64\nTime: 2026-12-20 15:30:12\n\nPanic in thread 'main' at src-tauri/src/main.rs:241:\ncalled `Option::unwrap()` on a `None` value\n\nLast errors of the interface:\n2026-12-20 15:29:58 TypeError: row.plan is undefined (app.js:1081)\n",
+    } : null),
+    crash_seen: () => null,
+    crash_send: () => null,
+    crash_about: () => 'Renovo app 1.0.0-beta.1\nSystem: windows x86_64\nMKVToolNix: mkvmerge v88.0 64-bit\n',
+    ui_error: () => null,
+    open_link: () => null,
     checksum_compute: (a) => a.files.map((path, i) => ({ path, hash: (0x9e3779b9 * (i + 7)).toString(16).padStart(8, '0').repeat(a.algo === 'sfv' ? 1 : 8).slice(0, a.algo === 'sfv' ? 8 : 64), error: '' })),
     checksum_create: () => [],
     checksum_verify: () => samples.movie.slice(0, 4).map((s, i) => ({ path: `${dir}/${s[0]}`, expected: '', actual: '', verdict: i === 2 ? 'mismatch' : 'ok' })),

@@ -376,6 +376,12 @@
               <label class="check"><input id="set-autostart" type="checkbox"> <span data-i18n="settings.autostart"></span></label>
               <p class="help" data-i18n="settings.autostart_help"></p>
             </div>
+            <div class="field">
+              <div class="update-row">
+                <button class="btn small" type="button" id="report-problem" data-i18n="report.button"></button>
+              </div>
+              <p class="help" data-i18n="report.button_help"></p>
+            </div>
           </fieldset>
           <fieldset class="set-group">
             <legend data-i18n="update.title"></legend>
@@ -408,6 +414,82 @@
   </div>
 
   <div class="tip" id="tip" role="tooltip" hidden></div>
+
+  <!-- The introduction at the first start. Every step can be skipped; all of
+       it is in the settings too. -->
+  <dialog class="sheet welcome" id="welcome" aria-labelledby="welcome-title">
+    <div class="welcome-steps" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    <p class="help" id="welcome-count" aria-live="polite"></p>
+
+    <section class="welcome-step" data-step="0">
+      <h2 id="welcome-title" data-i18n="welcome.title"></h2>
+      <div class="welcome-demo" aria-hidden="true">
+        <div class="name old">dune.part.two.2024.2160p.web-dl.x265.mkv</div>
+        <div class="name new"><mark>Dune - Part Two</mark> <mark>(2024)</mark>.mkv</div>
+      </div>
+      <p class="sheet-lead" data-i18n="welcome.lead"></p>
+      <div class="field">
+        <label for="welcome-ui" data-i18n="settings.ui"></label>
+        <select id="welcome-ui">
+          <option value="de">Deutsch</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="welcome-step" data-step="1" hidden>
+      <h2 data-i18n="welcome.movies_title"></h2>
+      <p class="sheet-lead" data-i18n="welcome.movies_lead"></p>
+      <div class="field">
+        <label for="welcome-tmdb" data-i18n="settings.key"></label>
+        <input id="welcome-tmdb" type="password" spellcheck="false" autocomplete="off">
+        <p class="help" data-i18n="settings.key_help"></p>
+      </div>
+      <div><button class="btn small" type="button" data-link="tmdb" data-i18n="welcome.get_tmdb"></button></div>
+    </section>
+
+    <section class="welcome-step" data-step="2" hidden>
+      <h2 data-i18n="welcome.music_title"></h2>
+      <p class="sheet-lead" data-i18n="welcome.music_lead"></p>
+      <div class="field">
+        <label for="welcome-acoustid" data-i18n="settings.acoustid"></label>
+        <input id="welcome-acoustid" type="password" spellcheck="false" autocomplete="off">
+        <p class="help" data-i18n="settings.acoustid_help"></p>
+      </div>
+      <div><button class="btn small" type="button" data-link="acoustid" data-i18n="welcome.get_acoustid"></button></div>
+    </section>
+
+    <section class="welcome-step" data-step="3" hidden>
+      <h2 data-i18n="welcome.tracks_title"></h2>
+      <p class="sheet-lead" data-i18n="welcome.tracks_lead"></p>
+      <p class="welcome-status" id="welcome-mkv"></p>
+      <div class="update-row">
+        <button class="btn small" type="button" data-link="mkvtoolnix" id="welcome-mkv-get" data-i18n="welcome.get_mkvtoolnix"></button>
+        <button class="btn small quiet" type="button" id="welcome-mkv-again" data-i18n="welcome.search_again"></button>
+      </div>
+      <p class="help" data-i18n="welcome.later"></p>
+    </section>
+
+    <div class="sheet-foot">
+      <button class="btn quiet" type="button" id="welcome-skip" data-i18n="welcome.skip"></button>
+      <button class="btn" type="button" id="welcome-back" data-i18n="welcome.back"></button>
+      <button class="btn primary" type="button" id="welcome-next"></button>
+    </div>
+  </dialog>
+
+  <!-- A crash report, or the facts for reporting a problem. Nothing leaves the
+       computer unless the user sends it from GitHub's own page. -->
+  <dialog class="sheet" id="report" aria-labelledby="report-title">
+    <h2 id="report-title"></h2>
+    <p class="sheet-lead" id="report-lead"></p>
+    <pre class="report-text" id="report-text" tabindex="0"></pre>
+    <p class="help" data-i18n="report.privacy"></p>
+    <div class="sheet-foot">
+      <button class="btn quiet" type="button" id="report-close" data-i18n="report.close"></button>
+      <button class="btn" type="button" id="report-copy" data-i18n="report.copy" autofocus></button>
+      <button class="btn primary" type="button" id="report-send" data-i18n="report.send"></button>
+    </div>
+  </dialog>
 
   <script src="i18n.js"></script>
   <script src="app.js"></script>
