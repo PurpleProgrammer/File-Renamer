@@ -4,9 +4,9 @@
 
 Renames movies, series, music, photos and any other files. File Renamer first shows what each file would be called; nothing changes until you confirm, and every rename can be taken back.
 
-Version 0.7, written in Rust. Desktop app (Tauri) for Windows, macOS and Linux, plus a command line tool. Interface in English and German.
+Version 0.8, written in Rust. Desktop app (Tauri) for Windows, macOS and Linux, plus a command line tool. Interface in English and German.
 
-## What version 0.6 does
+## What version 0.8 does
 
 | Area | Where the names come from |
 | --- | --- |
