@@ -12,7 +12,7 @@ Version 0.8, geschrieben in Rust. Desktop-App (Tauri) für Windows, macOS und Li
 | --- | --- |
 | Filme | Titel und Jahr von TMDb (eigener, kostenloser Schlüssel nötig) |
 | Serien | Staffel, Folge und Folgentitel von TVmaze (ohne Schlüssel) oder TMDb |
-| Musik | Tags in MP3, FLAC, M4A, OGG, Opus, WAV und weiteren |
+| Musik | Tags in MP3, FLAC, M4A, OGG, Opus, WAV und weiteren; ohne Tags am Klang (AcoustID) |
 | Fotos | Aufnahmedatum und Kamera aus den EXIF-Daten, sonst das Dateidatum |
 | Alle Dateien | Regeln: Text ersetzen (auch mit regulären Ausdrücken), Schreibweise, einfügen, entfernen, nummerieren |
 | Prüfsummen | SFV (CRC32), MD5, SHA-1, SHA-256 berechnen, als Datei speichern und prüfen |
@@ -42,7 +42,7 @@ Dazu in allen Bereichen:
 - Archive entpacken: Die Ansicht «Entpacken» (im Terminal `file-renamer extract`) entpackt ZIP, 7z und RAR, auch RAR in mehreren Teilen und Archive mit Passwort. Vorhandene Dateien werden nie überschrieben; auf Wunsch kommt das entpackte Archiv in den Papierkorb. Überwachte Ordner können Ankommendes entpacken und danach umbenennen.
 - Ton- und Untertitelspuren: Die Ansicht «Spuren» (im Terminal `file-renamer tracks`) ordnet die Spuren vieler MKV-Dateien auf einmal um, entfernt Spuren und setzt Standard, Erzwungen, Sprache und Name. Du richtest die erste Datei ein; alle Dateien mit denselben Spuren folgen, andere bleiben unberührt. Ändern sich nur Markierungen, Sprache oder Name, werden die Dateien an Ort und Stelle angepasst. Ändert sich die Reihenfolge, wird jede Datei neu geschrieben und das Original kommt in den Papierkorb (oder bleibt, wenn ein Zielordner gewählt ist). Nötig ist [MKVToolNix](https://mkvtoolnix.download/); es wird von selbst gefunden, sonst seinen Ordner in den Einstellungen eintragen.
 - Platzhalter erklären sich: Fährst du mit der Maus über einen Platzhalter unter der Namensvorlage, steht dort, wofür er steht
-- Updates in den Einstellungen: «Nach Updates suchen» fragt die Release-Seite ab; ein Klick lädt die neue Version, prüft ihre Signatur und startet neu (siehe [Updates](#updates))
+- Updates in den Einstellungen: «Nach Updates suchen» fragt die Release-Seite ab; ein Klick lädt die neue Version, prüft ihre Signatur und startet neu. Auf Wunsch auch Beta-Versionen (siehe [Updates](#updates))
 - Bricht ein Durchgang ab, bleibt das bereits Umbenannte im Verlauf und lässt sich rückgängig machen
 
 ## Namensvorlagen
