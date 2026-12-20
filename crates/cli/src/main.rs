@@ -10,6 +10,7 @@ use file_renamer_core::provider::{Lookup, Source, UreqHttp};
 use file_renamer_core::rules::{CaseMode, Position, Rule};
 use file_renamer_core::settings;
 use file_renamer_core::subtitles::{self, Session, UreqNet};
+use file_renamer_core::tracks::{self, Kind, Outcome, Tools, Track, Wanted};
 use file_renamer_core::watch::{self, Watch, Watcher};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -41,6 +42,9 @@ enum Command {
     Episodes(EpisodesArgs),
     /// Fetch missing subtitles from OpenSubtitles.com and put them beside the videos.
     Subtitles(SubtitlesArgs),
+    /// Reorder, remove or mark the audio and subtitle tracks of many MKV files
+    /// at once (needs MKVToolNix). Without changes, lists the tracks.
+    Tracks(TracksArgs),
     /// List past renames.
     History,
     /// Take back a rename; without an id, the most recent one.
@@ -115,6 +119,46 @@ struct ExtractArgs {
     /// Move each archive to the recycle bin once it is completely unpacked.
     #[arg(long)]
     delete: bool,
+}
+
+#[derive(clap::Args)]
+struct TracksArgs {
+    /// MKV files, or folders that hold them. All are to hold the same tracks
+    /// as the first; files with other tracks are left alone.
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    /// New order, as track ids (see the list): the tracks named take the
+    /// places they had among themselves, in this order. "2,1" swaps tracks 1 and 2.
+    #[arg(long, value_delimiter = ',', value_name = "IDS")]
+    order: Vec<u32>,
+    /// Remove these tracks.
+    #[arg(long, value_delimiter = ',', value_name = "IDS")]
+    drop: Vec<u32>,
+    /// Mark these tracks as default; other tracks of the same kind lose the mark.
+    #[arg(long, value_delimiter = ',', value_name = "IDS")]
+    default: Vec<u32>,
+    /// Mark these subtitle tracks as forced; the others lose the mark. "none" clears it.
+    #[arg(long, value_name = "IDS")]
+    forced: Option<String>,
+    /// Set a track's language, e.g. 2=de. Can be given several times.
+    #[arg(long, value_name = "ID=LANG")]
+    lang: Vec<String>,
+    /// Set a track's name, e.g. 2=Deutsch; 2= removes it. Can be given several times.
+    #[arg(long, value_name = "ID=NAME")]
+    name: Vec<String>,
+    /// Write the changed files into this folder and keep the originals.
+    /// Default: the originals are replaced; the old file goes to the recycle bin.
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// On drives without a recycle bin, delete the old file for good.
+    #[arg(long)]
+    no_trash: bool,
+    /// Look in subfolders too.
+    #[arg(short, long)]
+    recursive: bool,
+    /// Do not ask for confirmation.
+    #[arg(short, long)]
+    yes: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -280,7 +324,7 @@ enum ConfigCommand {
     /// Show settings and where they are stored.
     Show,
     /// Set a value: tmdb-key, language, series-source, acoustid-key, opensubtitles-key,
-    /// opensubtitles-user, opensubtitles-password, subtitle-languages.
+    /// opensubtitles-user, opensubtitles-password, subtitle-languages, mkvtoolnix-path.
     Set { key: String, value: String },
 }
 
@@ -302,6 +346,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::Extract(args) => extract(args),
         Command::Episodes(args) => episode_list(args),
         Command::Subtitles(args) => fetch_subtitles(args),
+        Command::Tracks(args) => change_tracks(args),
         Command::History => {
             let entries = history::load();
             if entries.is_empty() {
@@ -1018,6 +1063,246 @@ fn extract(args: ExtractArgs) -> Result<ExitCode, String> {
     })
 }
 
+fn describe_track(track: &Track) -> String {
+    let kind = match track.kind {
+        Kind::Video => "video",
+        Kind::Audio => "audio",
+        Kind::Subtitles => "subtitles",
+    };
+    let mut text = format!("{kind:<9} {:<6} {}", track.language, track.codec);
+    if track.channels > 0 {
+        text.push_str(&format!(", {} ch", track.channels));
+    }
+    if !track.name.is_empty() {
+        text.push_str(&format!(" \"{}\"", track.name));
+    }
+    if track.default {
+        text.push_str("  [default]");
+    }
+    if track.forced {
+        text.push_str("  [forced]");
+    }
+    text
+}
+
+fn id_value(text: &str) -> Result<(u32, String), String> {
+    let (id, value) = text
+        .split_once('=')
+        .ok_or_else(|| format!("\"{text}\" is not ID=VALUE."))?;
+    let id = id
+        .trim()
+        .parse()
+        .map_err(|_| format!("\"{id}\" is not a track id."))?;
+    Ok((id, value.trim().to_string()))
+}
+
+/// The layout the arguments ask for, starting from the model's tracks as they are.
+fn tracks_layout(model: &[Track], args: &TracksArgs) -> Result<Vec<Wanted>, String> {
+    let known = |id: &u32| model.iter().any(|t| t.id == *id);
+    let forced: Option<Vec<u32>> = match args.forced.as_deref() {
+        None => None,
+        Some("none") => Some(Vec::new()),
+        Some(list) => Some(
+            list.split(',')
+                .map(|id| {
+                    id.trim()
+                        .parse()
+                        .map_err(|_| format!("\"{id}\" is not a track id."))
+                })
+                .collect::<Result<_, _>>()?,
+        ),
+    };
+    let named = args.order.iter().chain(&args.drop).chain(&args.default);
+    if let Some(id) = named.chain(forced.iter().flatten()).find(|id| !known(id)) {
+        return Err(format!("The first file has no track {id}."));
+    }
+    let mut layout: Vec<Wanted> = model.iter().map(Wanted::from_track).collect();
+    // The tracks named in --order take the places they had among themselves.
+    let mut seen = HashSet::new();
+    if !args.order.iter().all(|id| seen.insert(*id)) {
+        return Err("--order names a track twice.".into());
+    }
+    let slots: Vec<usize> = layout
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| args.order.contains(&w.id))
+        .map(|(i, _)| i)
+        .collect();
+    let moved: Vec<Wanted> = args
+        .order
+        .iter()
+        .map(|id| layout.iter().find(|w| w.id == *id).cloned().unwrap())
+        .collect();
+    for (slot, wanted) in slots.into_iter().zip(moved) {
+        layout[slot] = wanted;
+    }
+    let kind = |id: u32| model.iter().find(|t| t.id == id).map(|t| t.kind);
+    for wanted in &mut layout {
+        if args.drop.contains(&wanted.id) {
+            wanted.keep = false;
+        }
+        let k = kind(wanted.id);
+        if args.default.iter().any(|id| kind(*id) == k) {
+            wanted.default = args.default.contains(&wanted.id);
+        }
+        if let Some(forced) = &forced {
+            if k == Some(Kind::Subtitles) {
+                wanted.forced = forced.contains(&wanted.id);
+            }
+        }
+    }
+    for text in &args.lang {
+        let (id, value) = id_value(text)?;
+        let wanted = layout
+            .iter_mut()
+            .find(|w| w.id == id)
+            .ok_or_else(|| format!("The first file has no track {id}."))?;
+        wanted.language = value;
+    }
+    for text in &args.name {
+        let (id, value) = id_value(text)?;
+        let wanted = layout
+            .iter_mut()
+            .find(|w| w.id == id)
+            .ok_or_else(|| format!("The first file has no track {id}."))?;
+        wanted.name = value;
+    }
+    tracks::check_layout(model, &layout).map_err(|e| explain_tracks(&e))?;
+    Ok(layout)
+}
+
+fn change_tracks(args: TracksArgs) -> Result<ExitCode, String> {
+    let saved = settings::load();
+    let tools =
+        Tools::find(&saved.mkvtoolnix_path).ok_or_else(|| explain_tracks("no_mkvtoolnix"))?;
+    let files = tracks::find(&absolute(&args.paths), args.recursive);
+    let Some(first) = files.first() else {
+        return Err("No MKV files found.".into());
+    };
+    let model = tracks::read(&tools, first)
+        .map_err(|e| format!("{}: {}", name(first), explain_tracks(&e)))?;
+    println!("Tracks of {}:", name(first));
+    for track in &model {
+        println!("  {:>2}  {}", track.id, describe_track(track));
+    }
+    let changes = !args.order.is_empty()
+        || !args.drop.is_empty()
+        || !args.default.is_empty()
+        || args.forced.is_some()
+        || !args.lang.is_empty()
+        || !args.name.is_empty();
+    if !changes {
+        let mut other = 0;
+        for path in &files[1..] {
+            match tracks::read(&tools, path) {
+                Ok(t) if tracks::same_tracks(&model, &t) => {}
+                Ok(_) => {
+                    other += 1;
+                    println!("  other tracks: {}", name(path));
+                }
+                Err(e) => {
+                    other += 1;
+                    println!("  {}: {}", name(path), explain_tracks(&e));
+                }
+            }
+        }
+        println!(
+            "\n{} of {} files hold these tracks. Change them with --order, --drop, --default, --forced, --lang, --name.",
+            files.len() - other,
+            files.len()
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let layout = tracks_layout(&model, &args)?;
+    println!("\nNew tracks:");
+    for wanted in layout.iter().filter(|w| w.keep) {
+        let old = model.iter().find(|t| t.id == wanted.id).unwrap();
+        let new = Track {
+            default: wanted.default,
+            forced: wanted.forced,
+            language: wanted.language.clone(),
+            name: wanted.name.clone(),
+            ..old.clone()
+        };
+        println!("  {:>2}  {}", wanted.id, describe_track(&new));
+    }
+    for wanted in layout.iter().filter(|w| !w.keep) {
+        println!("  {:>2}  removed", wanted.id);
+    }
+    let rewrite = tracks::needs_remux(&model, &layout);
+    if rewrite {
+        println!(
+            "\nThe track order changes: each file is written anew (needs free space of its size)."
+        );
+    }
+    let output = args.output.map(|o| absolute(&[o]).remove(0));
+    if !args.yes {
+        eprint!("\nChange {} files? [y/N] ", files.len());
+        let mut answer = String::new();
+        std::io::stdin()
+            .read_line(&mut answer)
+            .map_err(|e| e.to_string())?;
+        if !matches!(
+            answer.trim().to_lowercase().as_str(),
+            "y" | "yes" | "j" | "ja"
+        ) {
+            println!("Nothing was changed.");
+            return Ok(ExitCode::SUCCESS);
+        }
+    }
+    let without_trash = args.no_trash || saved.replace_without_trash;
+    let (mut done, mut failed) = (0, 0);
+    for path in &files {
+        let result = tracks::apply(
+            &tools,
+            path,
+            &model,
+            &layout,
+            output.as_deref(),
+            without_trash,
+            |n| {
+                eprint!("\r{}: {n}%   ", name(path));
+            },
+        );
+        if rewrite {
+            eprint!("\r");
+        }
+        match result {
+            Ok(outcome) => {
+                done += 1;
+                let what = match outcome {
+                    Outcome::Unchanged => "already so",
+                    Outcome::Edited => "changed",
+                    Outcome::Remuxed => "written anew",
+                };
+                println!("{}: {what}          ", name(path));
+            }
+            Err(e) => {
+                failed += 1;
+                eprintln!("{}: {}          ", name(path), explain_tracks(&e));
+            }
+        }
+    }
+    println!("\nDone: {done} files, {failed} failed.");
+    Ok(if failed > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn explain_tracks(reason: &str) -> String {
+    match reason {
+        "no_mkvtoolnix" => "MKVToolNix is not installed (mkvtoolnix.download), or set its folder: file-renamer config set mkvtoolnix-path <folder>".into(),
+        "different_tracks" => "holds other tracks than the first file, left alone".into(),
+        "not_matroska" => "not a Matroska file".into(),
+        "nothing_kept" => "at least one track has to stay".into(),
+        "target_exists" => "a file of this name already exists in the target folder".into(),
+        "no_trash" => "the drive has no recycle bin, the original stays (allow with --no-trash)".into(),
+        other => other.to_string(),
+    }
+}
+
 fn explain_archive(reason: &str) -> String {
     match reason {
         "needs_password" => {
@@ -1126,6 +1411,14 @@ fn config(cmd: ConfigCommand) -> Result<ExitCode, String> {
             );
             println!("subtitle-languages:     {}", s.wanted_subtitles().join(","));
             println!("series-source: {:?}", s.series_source);
+            println!(
+                "mkvtoolnix-path:        {}",
+                if s.mkvtoolnix_path.is_empty() {
+                    "searched"
+                } else {
+                    &s.mkvtoolnix_path
+                }
+            );
         }
         ConfigCommand::Set { key, value } => {
             match key.as_str() {
@@ -1135,6 +1428,7 @@ fn config(cmd: ConfigCommand) -> Result<ExitCode, String> {
                 "opensubtitles-key" => s.opensubtitles_key = value.trim().to_string(),
                 "opensubtitles-user" => s.opensubtitles_user = value.trim().to_string(),
                 "opensubtitles-password" => s.opensubtitles_password = value,
+                "mkvtoolnix-path" => s.mkvtoolnix_path = value.trim().to_string(),
                 "subtitle-languages" => {
                     s.subtitle_languages = subtitles::languages(&value).join(",")
                 }
@@ -1145,7 +1439,7 @@ fn config(cmd: ConfigCommand) -> Result<ExitCode, String> {
                         _ => return Err("series-source is tmdb or tvmaze.".into()),
                     }
                 }
-                _ => return Err("Known keys: tmdb-key, language, series-source, acoustid-key, opensubtitles-key, opensubtitles-user, opensubtitles-password, subtitle-languages.".into()),
+                _ => return Err("Known keys: tmdb-key, language, series-source, acoustid-key, opensubtitles-key, opensubtitles-user, opensubtitles-password, subtitle-languages, mkvtoolnix-path.".into()),
             }
             settings::save(&s).map_err(|e| e.to_string())?;
             println!("Saved.");

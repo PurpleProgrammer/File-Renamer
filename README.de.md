@@ -40,6 +40,7 @@ Dazu in allen Bereichen:
 - Untertitel: Die Ansicht «Untertitel» (im Terminal: `file-renamer subtitles`) sucht auf OpenSubtitles.com passende Untertitel und speichert sie neben dem Video als `Film.de.srt`. Sprachen und ihre Reihenfolge bestimmst du; vorhandene Dateien werden nie überschrieben. Nötig ist ein eigener, kostenloser API-Schlüssel von opensubtitles.com, einzutragen in den Einstellungen.
 - Episodenlisten: Die ganze Liste einer Serie oder die Folgen, die in deinen Dateien fehlen, lassen sich als CSV, JSON, Markdown oder Text speichern (im Terminal: `file-renamer episodes`).
 - Archive entpacken: Die Ansicht «Entpacken» (im Terminal `file-renamer extract`) entpackt ZIP, 7z und RAR, auch RAR in mehreren Teilen und Archive mit Passwort. Vorhandene Dateien werden nie überschrieben; auf Wunsch kommt das entpackte Archiv in den Papierkorb. Überwachte Ordner können Ankommendes entpacken und danach umbenennen.
+- Ton- und Untertitelspuren: Die Ansicht «Spuren» (im Terminal `file-renamer tracks`) ordnet die Spuren vieler MKV-Dateien auf einmal um, entfernt Spuren und setzt Standard, Erzwungen, Sprache und Name. Du richtest die erste Datei ein; alle Dateien mit denselben Spuren folgen, andere bleiben unberührt. Ändern sich nur Markierungen, Sprache oder Name, werden die Dateien an Ort und Stelle angepasst. Ändert sich die Reihenfolge, wird jede Datei neu geschrieben und das Original kommt in den Papierkorb (oder bleibt, wenn ein Zielordner gewählt ist). Nötig ist [MKVToolNix](https://mkvtoolnix.download/); es wird von selbst gefunden, sonst seinen Ordner in den Einstellungen eintragen.
 - Platzhalter erklären sich: Fährst du mit der Maus über einen Platzhalter unter der Namensvorlage, steht dort, wofür er steht
 - Updates in den Einstellungen: «Nach Updates suchen» fragt die Release-Seite ab; ein Klick lädt die neue Version, prüft ihre Signatur und startet neu (siehe [Updates](#updates))
 - Bricht ein Durchgang ab, bleibt das bereits Umbenannte im Verlauf und lässt sich rückgängig machen
@@ -114,6 +115,18 @@ file-renamer extract "D:\Downloads" --recursive --delete
 ```
 
 Entpackt jedes Archiv im Ordner neben sich selbst und legt es in den Papierkorb, sobald es vollständig entpackt ist. `--password` öffnet geschützte Archive, `--output` setzt einen anderen Zielordner.
+
+```bash
+file-renamer tracks "D:\Serien\Dark\Staffel 1"
+```
+
+Zeigt die Spuren der ersten Datei mit ihren Nummern und wie viele Dateien dieselben Spuren haben.
+
+```bash
+file-renamer tracks "D:\Serien\Dark\Staffel 1" --order 2,1,4,3 --default 2,4 --forced none --drop 5
+```
+
+Tauscht die beiden Tonspuren und die beiden Untertitel, macht Spur 2 und 4 zum Standard, nimmt allen Untertiteln «Erzwungen» weg und entfernt Spur 5, in allen Dateien mit denselben Spuren. Die genannten Spuren tauschen nur die Plätze, die sie schon hatten; die Bildspur bleibt vorne. `--lang 2=de` und `--name 2=Deutsch` setzen Sprache und Name, `--output` schreibt die geänderten Dateien in einen anderen Ordner und lässt die Originale stehen.
 
 ```bash
 file-renamer undo

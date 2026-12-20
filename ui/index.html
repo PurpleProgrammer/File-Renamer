@@ -24,6 +24,7 @@
       <div class="rail-group rail-tools">
         <button class="rail-item" data-view="subtitles" data-i18n="nav.subtitles"></button>
         <button class="rail-item" data-view="archives" data-i18n="nav.archives"></button>
+        <button class="rail-item" data-view="tracks" data-i18n="nav.tracks"></button>
         <button class="rail-item" data-view="checksums" data-i18n="nav.checksums"></button>
         <button class="rail-item" data-view="history" data-i18n="nav.history"></button>
         <button class="rail-item" data-view="settings" data-i18n="nav.settings"></button>
@@ -159,6 +160,40 @@
         </div>
       </section>
 
+      <section class="view page" id="view-tracks" hidden>
+        <header class="page-head">
+          <h1 data-i18n="trk.title"></h1>
+          <p data-i18n="trk.lead"></p>
+        </header>
+        <p class="trk-missing" id="trk-missing" hidden></p>
+        <div class="toolbar">
+          <button class="btn" id="trk-files" data-i18n="pick.files"></button>
+          <button class="btn" id="trk-folder" data-i18n="pick.folder"></button>
+          <button class="btn quiet" id="trk-output" title=""></button>
+          <span class="spacer"></span>
+          <button class="btn quiet" id="trk-reset" data-i18n="trk.reset" hidden></button>
+          <button class="btn quiet" id="trk-clear" data-i18n="pick.clear"></button>
+          <button class="btn primary" id="trk-go" disabled></button>
+        </div>
+        <div class="trk-panel" id="trk-panel" hidden>
+          <div class="trk-head">
+            <h2 id="trk-model"></h2>
+            <span class="help" id="trk-how"></span>
+          </div>
+          <ol class="trk-list" id="trk-list"></ol>
+        </div>
+        <div class="table-wrap" id="drop-tracks">
+          <p class="note" id="trk-empty" data-i18n="trk.empty"></p>
+          <table class="names" id="trk-table" hidden>
+            <thead><tr><th data-i18n="col.file"></th><th data-i18n="arc.result"></th></tr></thead>
+            <tbody id="trk-rows"></tbody>
+          </table>
+        </div>
+        <div class="toolbar" id="trk-after" hidden>
+          <button class="btn" id="trk-rename"></button>
+        </div>
+      </section>
+
       <section class="view page" id="view-checksums" hidden>
         <header class="page-head">
           <h1 data-i18n="sums.title"></h1>
@@ -241,6 +276,11 @@
             <p class="help" data-i18n="settings.os_login_help"></p>
             <input id="set-os-langs" type="text" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.os_langs">
             <p class="help" data-i18n="settings.os_langs_help"></p>
+          </div>
+          <div class="field">
+            <label for="set-mkvtoolnix" data-i18n="settings.mkvtoolnix"></label>
+            <input id="set-mkvtoolnix" type="text" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.mkvtoolnix_ph">
+            <p class="help" id="set-mkvtoolnix-help"></p>
           </div>
           <div class="field">
             <label for="set-ui" data-i18n="settings.ui"></label>

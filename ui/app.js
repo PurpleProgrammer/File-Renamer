@@ -44,6 +44,11 @@ const state = {
   subtitles: { rows: [], busy: false, remaining: null },
   // Archives to unpack: rows of { path, state, outcome, removed, error }; state is waiting, working, done or failed.
   archives: { rows: [], output: null, busy: false },
+  // MKV files whose tracks are rearranged: rows of { path, state, tracks, outcome, percent, error };
+  // state is reading, ready, different, failed, working or done. The model is the file the
+  // layout is arranged on; the layout lists its tracks in their new order. Tools: undefined
+  // until asked, then null or [folder, version].
+  tracks: { rows: [], model: null, layout: [], output: null, busy: false, tools: undefined },
   // The search for a newer version: what is running, what was found.
   update: { busy: null, found: null, error: null, checked: false },
   // Groups whose list of missing episodes is unfolded.
@@ -89,6 +94,7 @@ async function start() {
     });
     listen('watch', (event) => watched(event.payload || []));
     listen('update-progress', (event) => updateProgress(event.payload));
+    listen('tracks-progress', (event) => trackProgress(event.payload));
     // The app was started again while it was running, perhaps with a folder.
     listen('open-paths', (event) => {
       if (!isRename()) show(MODES.includes(state.settings.last_view) ? state.settings.last_view : 'movie');
@@ -130,6 +136,7 @@ function dropZone() {
   if (isRename()) return $('drop-rename');
   if (state.view === 'checksums') return $('drop-sums');
   if (state.view === 'archives') return $('drop-archives');
+  if (state.view === 'tracks') return $('drop-tracks');
   if (state.view === 'subtitles') return $('drop-subtitles');
   return null;
 }
@@ -214,6 +221,29 @@ function bind() {
     show(MODES.includes(state.settings.last_view) ? state.settings.last_view : 'movie');
     addPaths(files);
   });
+  $('trk-files').addEventListener('click', () => pick('files'));
+  $('trk-folder').addEventListener('click', () => pick('folder'));
+  $('trk-output').addEventListener('click', async (event) => {
+    state.tracks.output = event.shiftKey ? null : (await dialog.open({ directory: true })) || null;
+    renderTracks();
+  });
+  $('trk-clear').addEventListener('click', () => {
+    const box = state.tracks;
+    if (box.busy) return;
+    Object.assign(box, { rows: [], model: null, layout: [] });
+    renderTracks();
+  });
+  $('trk-reset').addEventListener('click', () => {
+    if (state.tracks.busy || !state.tracks.model) return;
+    state.tracks.layout = state.tracks.model.tracks.map(wantedFrom);
+    renderTracks();
+  });
+  $('trk-go').addEventListener('click', applyTracks);
+  $('trk-rename').addEventListener('click', () => {
+    const files = state.tracks.rows.filter((row) => row.state === 'done').map((row) => row.target);
+    show(MODES.includes(state.settings.last_view) ? state.settings.last_view : 'movie');
+    addPaths(files);
+  });
   $('sum-files').addEventListener('click', () => pick('files'));
   $('sum-folder').addEventListener('click', () => pick('folder'));
   $('sum-algo').addEventListener('change', computeSums);
@@ -280,11 +310,14 @@ function bind() {
       opensubtitles_user: $('set-os-user').value.trim(),
       opensubtitles_password: $('set-os-password').value,
       subtitle_languages: $('set-os-langs').value.trim(),
+      mkvtoolnix_path: $('set-mkvtoolnix').value.trim(),
       language: $('set-lang').value,
       series_source: $('set-series').value,
       ui_language: $('set-ui').value,
     });
     await saveSettings(false);
+    state.tracks.tools = undefined;
+    renderToolsHelp();
     setLanguage(state.settings.ui_language);
     nameTray();
     buildRuleMenu();
@@ -309,7 +342,7 @@ function show(view) {
     else b.removeAttribute('aria-current');
   });
   $('view-rename').hidden = !isRename();
-  for (const page of ['subtitles', 'archives', 'checksums', 'history', 'settings']) $(`view-${page}`).hidden = view !== page;
+  for (const page of ['subtitles', 'archives', 'tracks', 'checksums', 'history', 'settings']) $(`view-${page}`).hidden = view !== page;
 
   if (isRename()) {
     if (state.settings.last_view !== view) {
@@ -339,6 +372,8 @@ function show(view) {
     $('set-os-user').value = state.settings.opensubtitles_user || '';
     $('set-os-password').value = state.settings.opensubtitles_password || '';
     $('set-os-langs').value = state.settings.subtitle_languages || '';
+    $('set-mkvtoolnix').value = state.settings.mkvtoolnix_path || '';
+    renderToolsHelp();
     $('set-lang').value = state.settings.language || 'de';
     $('set-series').value = state.settings.series_source || 'tvmaze';
     $('set-ui').value = state.settings.ui_language || '';
@@ -357,6 +392,9 @@ function show(view) {
     });
   } else if (view === 'archives') {
     renderArchives();
+  } else if (view === 'tracks') {
+    renderTracks();
+    askTools().then(renderTracks);
   } else if (view === 'subtitles') {
     renderSubtitles();
   } else if (view === 'checksums') {
@@ -462,6 +500,16 @@ async function addPaths(paths) {
       if (!found.length) toast(t('subs.no_videos'), null, true);
       renderSubtitles();
       searchSubtitles(fresh);
+      return;
+    }
+    if (state.view === 'tracks') {
+      const found = await invoke('tracks_find', { paths });
+      const known = new Set(state.tracks.rows.map((row) => row.path));
+      const fresh = found.filter((path) => !known.has(path)).map((path) => ({ path, state: 'reading' }));
+      state.tracks.rows.push(...fresh);
+      if (!found.length) toast(t('trk.none'), null, true);
+      renderTracks();
+      readTracks(fresh);
       return;
     }
     if (state.view === 'archives') {
@@ -669,6 +717,286 @@ function renderArchives() {
       if (row.removed) result.append(el('div', 'sub', t('arc.removed')));
       for (const skipped of row.outcome.skipped) {
         result.append(el('div', 'sub', `${skipped.path}: ${archiveReason(skipped.reason)}`));
+      }
+    }
+    tr.append(result);
+    body.append(tr);
+  }
+}
+
+// ---------- Tracks ----------
+
+const wantedFrom = (track) => ({ id: track.id, keep: true, default: track.default, forced: track.forced, language: track.language, name: track.name });
+
+// Whether two files hold the same tracks: kinds, codecs and languages in the same order.
+const sameTracks = (a, b) =>
+  a.length === b.length && a.every((x, i) => x.id === b[i].id && x.kind === b[i].kind && x.codec === b[i].codec && x.language === b[i].language);
+
+async function askTools() {
+  if (state.tracks.tools !== undefined) return state.tracks.tools;
+  try {
+    state.tracks.tools = await invoke('tracks_tools');
+  } catch {
+    state.tracks.tools = null;
+  }
+  return state.tracks.tools;
+}
+
+async function renderToolsHelp() {
+  const tools = await askTools();
+  $('set-mkvtoolnix-help').textContent = tools
+    ? t('settings.mkvtoolnix_found', { version: tools[1] || 'MKVToolNix', folder: tools[0] })
+    : t('settings.mkvtoolnix_none');
+}
+
+// Reads the tracks of new files one after the other. The first file read becomes the model.
+async function readTracks(rows) {
+  if (!(await askTools())) {
+    renderTracks();
+    return;
+  }
+  for (const row of rows) {
+    try {
+      row.tracks = await invoke('tracks_read', { path: row.path });
+      if (!state.tracks.model) setModel(row);
+      row.state = 'ready';
+    } catch (error) {
+      Object.assign(row, { state: 'failed', error: String(error) });
+    }
+    classify(row);
+    renderTracks();
+  }
+}
+
+function classify(row) {
+  const model = state.tracks.model;
+  if (!row.tracks || !model || row.state === 'done' || row.state === 'failed') return;
+  row.state = sameTracks(model.tracks, row.tracks) ? 'ready' : 'different';
+}
+
+function setModel(row) {
+  state.tracks.model = { path: row.path, tracks: row.tracks };
+  state.tracks.layout = row.tracks.map(wantedFrom);
+  for (const other of state.tracks.rows) classify(other);
+}
+
+// Whether the layout needs each file written anew: a track moved or removed.
+function needsRemux() {
+  const { model, layout } = state.tracks;
+  return layout.some((w, i) => !w.keep || w.id !== model.tracks[i].id);
+}
+
+function layoutChanges() {
+  const { model, layout } = state.tracks;
+  if (!model) return false;
+  if (needsRemux()) return true;
+  return layout.some((w) => {
+    const track = model.tracks.find((x) => x.id === w.id);
+    return w.default !== track.default || w.forced !== track.forced || w.language.trim() !== track.language || w.name.trim() !== track.name;
+  });
+}
+
+function moveTrack(index, by) {
+  const layout = state.tracks.layout;
+  const to = index + by;
+  if (to < 0 || to >= layout.length) return;
+  [layout[index], layout[to]] = [layout[to], layout[index]];
+  renderTracks();
+  // Keep the focus on the button that was used, so a track can be moved several places by key.
+  const button = $('trk-list').children[to]?.querySelector(by < 0 ? '.trk-up' : '.trk-down');
+  (button && !button.disabled ? button : $('trk-list').children[to]?.querySelector('button:not(:disabled)'))?.focus();
+}
+
+function trackProgress(progress) {
+  const row = state.tracks.rows.find((r) => r.path === progress.path);
+  if (!row || row.state !== 'working') return;
+  row.percent = progress.percent;
+  renderTracks();
+}
+
+// Changes the files one after the other, so that each row shows how it went.
+async function applyTracks() {
+  const box = state.tracks;
+  if (box.busy || !box.model) return;
+  box.busy = true;
+  const layout = box.layout.map((w) => ({ ...w, language: w.language.trim(), name: w.name.trim() }));
+  for (const row of box.rows) {
+    if (row.state !== 'ready') continue;
+    Object.assign(row, { state: 'working', percent: null });
+    renderTracks();
+    try {
+      const outcome = await invoke('tracks_apply', { path: row.path, model: box.model.tracks, layout, output: box.output });
+      const target = box.output ? `${box.output}/${baseName(row.path)}` : row.path;
+      Object.assign(row, { state: 'done', outcome, target, error: null });
+    } catch (error) {
+      Object.assign(row, { state: 'failed', error: String(error) });
+    }
+  }
+  box.busy = false;
+  renderTracks();
+  const done = box.rows.filter((row) => row.state === 'done').length;
+  const failed = box.rows.filter((row) => row.state === 'failed').length;
+  toast(t(failed ? 'trk.toast_partial' : 'trk.toast', { n: done, f: failed }), null, failed > 0);
+}
+
+function trackReason(code) {
+  return hasText(`trk.why.${code}`) ? t(`trk.why.${code}`) : code;
+}
+
+function trackInfo(track) {
+  const bits = [track.codec];
+  if (track.channels) bits.push(track.channels === 6 ? '5.1' : track.channels === 8 ? '7.1' : `${track.channels} ch`);
+  return bits.join(', ');
+}
+
+function renderTrackList() {
+  const { model, layout, busy } = state.tracks;
+  const list = $('trk-list');
+  list.replaceChildren();
+  layout.forEach((wanted, index) => {
+    const track = model.tracks.find((x) => x.id === wanted.id);
+    const was = model.tracks.indexOf(track);
+    const li = el('li', `trk-item${wanted.keep ? '' : ' dropped'}`);
+
+    const pos = el('div', 'trk-pos');
+    const number = el('span', 'trk-num', String(index + 1));
+    if (was !== index && wanted.keep) number.classList.add('changed');
+    pos.append(number);
+    if (was !== index && wanted.keep) pos.append(el('span', 'sub', t('trk.was', { n: was + 1 })));
+    li.append(pos);
+
+    const move = el('div', 'trk-move');
+    const up = el('button', 'x trk-up', '\u2191');
+    up.type = 'button';
+    up.title = up.ariaLabel = t('trk.up');
+    up.disabled = busy || index === 0;
+    up.addEventListener('click', () => moveTrack(index, -1));
+    const down = el('button', 'x trk-down', '\u2193');
+    down.type = 'button';
+    down.title = down.ariaLabel = t('trk.down');
+    down.disabled = busy || index === layout.length - 1;
+    down.addEventListener('click', () => moveTrack(index, 1));
+    move.append(up, down);
+    li.append(move);
+
+    const what = el('div', 'trk-what');
+    const kind = el('div', 'trk-kind');
+    const keep = el('input');
+    keep.type = 'checkbox';
+    keep.checked = wanted.keep;
+    keep.disabled = busy;
+    keep.title = keep.ariaLabel = t('trk.keep');
+    keep.addEventListener('change', () => {
+      wanted.keep = keep.checked;
+      renderTracks();
+    });
+    kind.append(keep, el('span', '', t(`trk.kind.${track.kind}`)));
+    what.append(kind, el('div', 'sub', wanted.keep ? trackInfo(track) : t('trk.removed')));
+    li.append(what);
+
+    const text = (key, value, cls) => {
+      const input = el('input', cls);
+      input.type = 'text';
+      input.spellcheck = false;
+      input.value = value;
+      input.placeholder = input.ariaLabel = t(`trk.${key}`);
+      input.disabled = busy || !wanted.keep;
+      const mark = () => input.classList.toggle('changed', input.value.trim() !== track[key === 'lang' ? 'language' : 'name']);
+      mark();
+      input.addEventListener('input', () => {
+        wanted[key === 'lang' ? 'language' : 'name'] = input.value;
+        mark();
+        renderTrackSummary();
+      });
+      return input;
+    };
+    li.append(text('lang', wanted.language, 'trk-lang'), text('name', wanted.name, 'trk-name'));
+
+    const flags = el('div', 'trk-flags');
+    const flag = (key) => {
+      const label = el('label', 'check');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = wanted[key];
+      box.disabled = busy || !wanted.keep;
+      if (wanted[key] !== track[key]) label.classList.add('changed');
+      box.addEventListener('change', () => {
+        wanted[key] = box.checked;
+        // One default per kind: marking one clears the others.
+        if (key === 'default' && box.checked) {
+          for (const other of layout) {
+            const otherTrack = model.tracks.find((x) => x.id === other.id);
+            if (other !== wanted && otherTrack.kind === track.kind) other.default = false;
+          }
+        }
+        renderTracks();
+      });
+      label.append(box, el('span', '', t(`trk.${key}`)));
+      return label;
+    };
+    if (track.kind !== 'video') flags.append(flag('default'));
+    if (track.kind === 'subtitles') flags.append(flag('forced'));
+    li.append(flags);
+    list.append(li);
+  });
+}
+
+function renderTrackSummary() {
+  const box = state.tracks;
+  const changes = layoutChanges();
+  $('trk-how').textContent = !changes ? t('trk.how_same') : needsRemux() ? t('trk.how_remux') : t('trk.how_edit');
+  $('trk-how').classList.toggle('warn', changes && needsRemux());
+  const open = box.rows.filter((row) => row.state === 'ready').length;
+  $('trk-go').disabled = box.busy || open === 0 || !changes || !box.layout.some((w) => w.keep);
+  $('trk-go').textContent = open === 0 ? t('trk.go_0') : open === 1 ? t('trk.go_1') : t('trk.go', { n: open });
+  $('trk-reset').hidden = !changes;
+  $('trk-reset').disabled = box.busy;
+}
+
+function renderTracks() {
+  const box = state.tracks;
+  const { rows, output, busy, model } = box;
+  $('trk-missing').hidden = box.tools !== null;
+  $('trk-missing').textContent = t('trk.missing');
+  $('trk-empty').hidden = rows.length > 0;
+  $('trk-table').hidden = rows.length === 0;
+  const button = $('trk-output');
+  button.textContent = output ? t('output.set', { name: baseName(output) }) : t('trk.output_same');
+  button.title = output ? `${output}\n${t('output.reset')}: Shift` : '';
+  button.disabled = busy;
+  $('trk-clear').disabled = busy;
+  $('trk-panel').hidden = !model;
+  if (model) {
+    $('trk-model').textContent = t('trk.model', { name: baseName(model.path) });
+    renderTrackList();
+  }
+  renderTrackSummary();
+  const done = rows.filter((row) => row.state === 'done').length;
+  $('trk-after').hidden = busy || done === 0;
+  $('trk-rename').textContent = done === 1 ? t('trk.rename_1') : t('trk.rename', { n: done });
+
+  const body = $('trk-rows');
+  body.replaceChildren();
+  for (const row of rows) {
+    const tr = el('tr', row.state === 'failed' || row.state === 'different' ? 'row-no_match' : '');
+    const name = el('td');
+    name.append(el('div', 'name', baseName(row.path)), el('div', 'sub', dirName(row.path)));
+    tr.append(name);
+    const result = el('td');
+    if (row.state === 'reading') result.append(el('span', 'sub', t('trk.reading')));
+    else if (row.state === 'ready') result.append(el('span', 'sub', model && row.path === model.path ? t('trk.is_model') : t('trk.ready')));
+    else if (row.state === 'working') result.append(el('span', 'sub', row.percent == null ? t('trk.working') : t('trk.writing', { n: row.percent })));
+    else if (row.state === 'done') result.append(el('div', 'name', t(`trk.done.${row.outcome}`)));
+    else {
+      result.append(el('div', 'reason', trackReason(row.state === 'different' ? 'different_tracks' : row.error)));
+      if (row.state === 'different' && !busy) {
+        const take = el('button', 'btn small', t('trk.as_model'));
+        take.type = 'button';
+        take.addEventListener('click', () => {
+          setModel(row);
+          renderTracks();
+        });
+        result.append(take);
       }
     }
     tr.append(result);

@@ -11,6 +11,7 @@ use file_renamer_core::history::{self, Action, ApplyReport, Entry, OnConflict, U
 use file_renamer_core::provider::{CachedHttp, Episode, Source, UreqHttp};
 use file_renamer_core::settings::{self, Settings};
 use file_renamer_core::subtitles;
+use file_renamer_core::tracks::{self, Outcome, Tools, Track, Wanted};
 use file_renamer_core::watch::{self, Pass, Watcher};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -184,6 +185,81 @@ async fn archive_extract(
         let outcome = archive::extract(&path, output.as_deref(), password.as_deref())?;
         let removed = remove && outcome.skipped.is_empty() && archive::remove(&path).is_ok();
         Ok((outcome, removed))
+    })
+    .await?
+}
+
+fn track_tools() -> Result<Tools, String> {
+    Tools::find(&settings::load().mkvtoolnix_path).ok_or_else(|| "no_mkvtoolnix".to_string())
+}
+
+/// Where MKVToolNix was found and its version; `None` when it is missing.
+#[tauri::command]
+async fn tracks_tools() -> Result<Option<(PathBuf, String)>, String> {
+    blocking(|| {
+        track_tools().ok().map(|tools| {
+            let folder = tools
+                .mkvmerge
+                .parent()
+                .map(PathBuf::from)
+                .unwrap_or_default();
+            (folder, tools.version().unwrap_or_default())
+        })
+    })
+    .await
+}
+
+/// The MKV files among the given files and folders.
+#[tauri::command]
+async fn tracks_find(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
+    blocking(move || tracks::find(&paths, true)).await
+}
+
+#[tauri::command]
+async fn tracks_read(path: PathBuf) -> Result<Vec<Track>, String> {
+    blocking(move || tracks::read(&track_tools()?, &path)).await?
+}
+
+#[derive(Clone, Serialize)]
+struct TrackProgress {
+    path: PathBuf,
+    percent: u8,
+}
+
+/// Brings one file to the layout; reports the percentage as `tracks-progress`
+/// while a file is written anew.
+#[tauri::command]
+async fn tracks_apply(
+    app: AppHandle,
+    path: PathBuf,
+    model: Vec<Track>,
+    layout: Vec<Wanted>,
+    output: Option<PathBuf>,
+) -> Result<Outcome, String> {
+    blocking(move || {
+        let tools = track_tools()?;
+        let without_trash = settings::load().replace_without_trash;
+        let mut last = None;
+        tracks::apply(
+            &tools,
+            &path,
+            &model,
+            &layout,
+            output.as_deref(),
+            without_trash,
+            |percent| {
+                if last != Some(percent) {
+                    last = Some(percent);
+                    let _ = app.emit(
+                        "tracks-progress",
+                        TrackProgress {
+                            path: path.clone(),
+                            percent,
+                        },
+                    );
+                }
+            },
+        )
     })
     .await?
 }
@@ -531,6 +607,10 @@ fn main() {
             subtitle_download,
             archives_find,
             archive_extract,
+            tracks_tools,
+            tracks_find,
+            tracks_read,
+            tracks_apply,
             update_check,
             update_install,
             open_releases
