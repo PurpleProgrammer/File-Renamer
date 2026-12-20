@@ -12,7 +12,7 @@ Version 0.8, written in Rust. Desktop app (Tauri) for Windows, macOS and Linux, 
 | --- | --- |
 | Movies | Title and year from TMDb (needs your own free key) |
 | Series | Season, episode and episode title from TVmaze (no key) or TMDb |
-| Music | Tags in MP3, FLAC, M4A, OGG, Opus, WAV and more |
+| Music | Tags in MP3, FLAC, M4A, OGG, Opus, WAV and more; without tags by their sound (AcoustID) |
 | Photos | Date taken and camera from the EXIF data, otherwise the file date |
 | All files | Rules: replace text (also with regular expressions), change case, insert, remove, number |
 | Checksums | Compute SFV (CRC32), MD5, SHA-1, SHA-256, save them as a file and verify |
@@ -42,7 +42,7 @@ In all areas:
 - Unpack archives: the view “Unpack” (`file-renamer extract` in the terminal) unpacks ZIP, 7z and RAR, also RAR in several volumes and archives with a password. Existing files are never overwritten; if you like, the unpacked archive goes to the recycle bin. Watched folders can unpack what arrives and then rename it.
 - Audio and subtitle tracks: the view “Tracks” (`file-renamer tracks` in the terminal) reorders the tracks of many MKV files at once, removes tracks and sets default, forced, language and name. You arrange the first file; all files with the same tracks follow, others are left alone. When only marks, language or name change, the files are adjusted in place. When the order changes, each file is written anew and the original goes to the recycle bin (or stays, when a target folder is chosen). Needs [MKVToolNix](https://mkvtoolnix.download/); it is found by itself, otherwise enter its folder in the settings.
 - Placeholders explain themselves: rest the pointer on a placeholder under the name template and it says what it stands for
-- Updates in the settings: “Check for updates” asks the release page; one click downloads the new version, checks its signature and starts again (see [Updates](#updates))
+- Updates in the settings: “Check for updates” asks the release page; one click downloads the new version, checks its signature and starts again. Beta versions on request (see [Updates](#updates))
 - If a run breaks off, what was already renamed stays in the history and can be undone
 
 ## Name templates
