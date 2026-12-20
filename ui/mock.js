@@ -157,6 +157,22 @@
         }, 120),
       ),
     subtitle_download: (a) => new Promise((resolve) => setTimeout(() => resolve({ path: `${a.path.slice(0, a.path.lastIndexOf('.'))}.${a.found.language}.srt`, remaining: 17 }), 120)),
+    tracks_tools: () => (params.has('nomkv') ? null : ['C:\\Program Files\\MKVToolNix', "mkvmerge v82.0 ('I'm The President') 64-bit"]),
+    tracks_find: () => [1, 2, 3, 4, 5, 6].map((n) => `${dir}/Dark.S02E0${n}.mkv`),
+    tracks_read: (a) => {
+      const t = (id, kind, codec, language, more) => ({ id, number: id + 1, kind, codec, language, name: '', default: false, forced: false, channels: 0, ...more });
+      const list = [
+        t(0, 'video', 'HEVC/H.265/MPEG-H', 'und'),
+        t(1, 'audio', 'E-AC-3', 'en', { channels: 6, default: true, name: 'English 5.1' }),
+        t(2, 'audio', 'E-AC-3', 'de', { channels: 6, name: 'Deutsch 5.1' }),
+        t(3, 'subtitles', 'SubRip/SRT', 'en', { default: true }),
+        t(4, 'subtitles', 'SubRip/SRT', 'de', { forced: true, name: 'Forced' }),
+        t(5, 'subtitles', 'SubRip/SRT', 'de'),
+      ];
+      if (a.path.endsWith('6.mkv')) list.pop();
+      return list;
+    },
+    tracks_apply: (a) => new Promise((resolve) => setTimeout(() => resolve('remuxed'), 400)),
     archives_find: () => [`${dir}/Dark.S01E05.part1.rar`, `${dir}/Musik.zip`, `${dir}/Geheim.7z`],
     archive_extract: (a) =>
       new Promise((resolve, reject) =>

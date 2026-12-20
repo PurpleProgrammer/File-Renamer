@@ -45,6 +45,9 @@ pub struct Settings {
     /// Subtitle languages in order of preference, e.g. `de,en`. Empty: the
     /// language for titles.
     pub subtitle_languages: String,
+    /// The folder MKVToolNix is installed in, for changing the tracks of MKV
+    /// files. Empty: looked for on the PATH and where its installer puts it.
+    pub mkvtoolnix_path: String,
 }
 
 impl Settings {
@@ -87,6 +90,7 @@ impl Default for Settings {
             opensubtitles_user: String::new(),
             opensubtitles_password: String::new(),
             subtitle_languages: String::new(),
+            mkvtoolnix_path: String::new(),
         }
     }
 }

@@ -257,6 +257,40 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .watch-state.attention { color: var(--ink); }
 .watch-state.bad { color: var(--bad); }
 
+/* Tracks: the model file's tracks in their new order. Yellow marks what changes. */
+.trk-missing { margin: 0 24px 12px; padding: 10px 14px; border: 1px solid var(--bad); border-radius: 8px; color: var(--bad); background: var(--sheet); max-width: 80ch; }
+.trk-panel { margin: 0 24px 12px; padding: 12px 14px 8px; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; }
+.trk-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.trk-head h2 { overflow-wrap: anywhere; }
+.trk-head .warn { color: var(--ink); font-weight: 500; }
+.trk-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.trk-item {
+  display: grid; grid-template-columns: 44px 56px minmax(150px, 1.1fr) 84px minmax(120px, 1.4fr) 190px;
+  gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line-soft);
+}
+.trk-pos { display: flex; flex-direction: column; align-items: flex-start; }
+.trk-pos .sub { font-size: 11.5px; white-space: nowrap; }
+.trk-num { font: 500 15px var(--mono); font-variant-numeric: tabular-nums; padding: 0 4px; border-radius: 3px; }
+.trk-num.changed { background: var(--marker); color: var(--marker-ink); }
+.trk-move { display: flex; gap: 2px; }
+.trk-move .x:hover { color: var(--ink); }
+.trk-move .x:disabled { opacity: 0.3; cursor: default; background: none; }
+.trk-kind { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.trk-kind input { accent-color: var(--ink); margin: 0; }
+.trk-what .sub { padding-left: 21px; overflow-wrap: anywhere; }
+.trk-item input[type="text"] { height: 30px; font-size: 13px; width: 100%; }
+.trk-lang { font-family: var(--mono); }
+.trk-item input.changed { background: var(--marker); color: var(--marker-ink); border-color: var(--marker); }
+.trk-flags { display: flex; gap: 14px; }
+.trk-flags .check span { padding: 0 3px; border-radius: 3px; }
+.trk-flags .check.changed span { background: var(--marker); color: var(--marker-ink); }
+.trk-item.dropped .trk-kind span { text-decoration: line-through; color: var(--slate); }
+.trk-item.dropped .trk-what .sub { color: var(--bad); }
+.trk-item.dropped input[type="text"], .trk-item.dropped .trk-flags { opacity: 0.4; }
+#trk-output { max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+#view-tracks .table-wrap { min-height: 160px; }
+#trk-after { padding-top: 12px; }
+
 /* Toast */
 .toast {
   position: fixed; left: 50%; bottom: 116px; transform: translateX(-50%);
@@ -284,6 +318,9 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
   .controls .field { width: 100%; }
   .table-wrap { margin: 0 12px; min-height: 320px; }
   .rules { margin: 0 12px 10px; }
+  .trk-panel, .trk-missing { margin-left: 12px; margin-right: 12px; }
+  .trk-item { grid-template-columns: 40px 56px 1fr; }
+  .trk-item input[type="text"], .trk-flags { grid-column: 3; }
   .actionbar { padding: 10px 12px 14px; }
   .bar-go { margin-left: 0; flex-wrap: wrap; }
   .page-head, .toolbar, .form { padding-left: 12px; padding-right: 12px; }
