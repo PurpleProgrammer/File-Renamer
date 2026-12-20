@@ -570,7 +570,7 @@ fn open_releases(page: State<'_, ReleasePage>) -> Result<(), String> {
     shell::open_url(found.as_deref().unwrap_or(RELEASES))
 }
 
-const RELEASES: &str = "https://github.com/PurpleProgrammer/File-Renamer/releases/latest";
+const RELEASES: &str = "https://github.com/PurpleProgrammer/Renovo/releases/latest";
 
 /// Files and folders the app was started with, as the Explorer menu does.
 #[tauri::command]
