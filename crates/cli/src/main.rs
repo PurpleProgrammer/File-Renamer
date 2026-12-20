@@ -415,6 +415,7 @@ enum ConfigCommand {
 }
 
 fn main() -> ExitCode {
+    file_renamer_core::crash::install("Renovo command line");
     match run(Cli::parse()) {
         Ok(code) => code,
         Err(message) => {
@@ -437,7 +438,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::History => {
             let entries = history::load();
             if entries.is_empty() {
-                println!("No renames recorded yet.");
+                println!("Nothing recorded yet.");
             }
             for e in entries.iter().rev() {
                 let state = if e.undone { "undone" } else { "active" };
@@ -456,7 +457,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             let report =
                 history::undo(id.as_deref()).map_err(|e| match e.to_string().as_str() {
                     "nothing_to_undo" => "There is nothing to undo.".to_string(),
-                    "already_undone" => "This rename was already undone.".to_string(),
+                    "already_undone" => "This was already undone.".to_string(),
                     other => other.to_string(),
                 })?;
             println!("Restored {} files from {}.", report.restored, report.id);
@@ -1361,6 +1362,7 @@ fn change_tracks(args: TracksArgs) -> Result<ExitCode, String> {
     }
     let without_trash = args.no_trash || saved.replace_without_trash;
     let (mut done, mut failed) = (0, 0);
+    let mut run: Option<String> = None;
     for path in &files {
         let result = tracks::apply(
             &tools,
@@ -1377,9 +1379,15 @@ fn change_tracks(args: TracksArgs) -> Result<ExitCode, String> {
             eprint!("\r");
         }
         match result {
-            Ok(outcome) => {
+            Ok(applied) => {
                 done += 1;
-                let what = match outcome {
+                if let Some(change) = applied.change {
+                    match history::note_tracks(run.as_deref(), change) {
+                        Ok(id) => run = Some(id),
+                        Err(e) => eprintln!("Not written to the history: {e}"),
+                    }
+                }
+                let what = match applied.outcome {
                     Outcome::Unchanged => "already so",
                     Outcome::Edited => "changed",
                     Outcome::Remuxed => "written anew",
@@ -1393,6 +1401,9 @@ fn change_tracks(args: TracksArgs) -> Result<ExitCode, String> {
         }
     }
     println!("\nDone: {done} files, {failed} failed.");
+    if let Some(id) = &run {
+        println!("Take it back with: file-renamer undo {id}");
+    }
     Ok(if failed > 0 {
         ExitCode::from(1)
     } else {
@@ -1481,6 +1492,7 @@ fn arrange_by_preset(
     }
     let without_trash = args.no_trash || replace_without_trash;
     let (mut done, mut failed) = (0, 0);
+    let mut run: Option<String> = None;
     for (path, rewrite) in open {
         let result =
             tracks::apply_preset(tools, path, preset, output.as_deref(), without_trash, |n| {
@@ -1490,9 +1502,15 @@ fn arrange_by_preset(
             eprint!("\r");
         }
         match result {
-            Ok(outcome) => {
+            Ok(applied) => {
                 done += 1;
-                let what = match outcome {
+                if let Some(change) = applied.change {
+                    match history::note_tracks(run.as_deref(), change) {
+                        Ok(id) => run = Some(id),
+                        Err(e) => eprintln!("Not written to the history: {e}"),
+                    }
+                }
+                let what = match applied.outcome {
                     Outcome::Unchanged => "already so",
                     Outcome::Edited => "changed",
                     Outcome::Remuxed => "written anew",
@@ -1506,6 +1524,9 @@ fn arrange_by_preset(
         }
     }
     println!("\nDone: {done} files, {failed} failed.");
+    if let Some(id) = &run {
+        println!("Take it back with: file-renamer undo {id}");
+    }
     Ok(if failed > 0 {
         ExitCode::from(1)
     } else {

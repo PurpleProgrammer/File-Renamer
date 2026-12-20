@@ -19,6 +19,9 @@ pub enum Action {
     Symlink,
     /// Changes nothing; reports what would happen.
     Test,
+    /// The tracks of MKV files were changed (see [`crate::tracks`]); only
+    /// found in the history, never chosen for a rename.
+    Tracks,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -42,6 +45,11 @@ pub struct Change {
     /// no recycle bin and the user allowed replacing there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lost: bool,
+    /// Track changes only: the tracks the file had before, to set its flags,
+    /// languages and names back. With `from` equal to `to` and `replaced`, the
+    /// file was written anew and the original went to the recycle bin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracks: Option<Vec<crate::tracks::Track>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -542,6 +550,7 @@ fn apply_one(
             Action::Hardlink => fs::hard_link(from, &to),
             Action::Symlink => symlink(from, &to),
             Action::Test => Ok(()),
+            Action::Tracks => Err(std::io::Error::other("not_a_rename")),
         }
     })();
     match result {
@@ -551,6 +560,7 @@ fn apply_one(
                 to,
                 replaced,
                 lost,
+                tracks: None,
             });
             true
         }
@@ -621,6 +631,7 @@ fn undo_in(home: &Path, id: Option<&str>) -> Result<UndoReport, Error> {
         lost: Vec::new(),
     };
     for change in entry.changes.iter().rev() {
+        let mut back_from_trash = false;
         let result = (|| -> std::io::Result<()> {
             match entry.action {
                 Action::Move => {
@@ -640,13 +651,28 @@ fn undo_in(home: &Path, id: Option<&str>) -> Result<UndoReport, Error> {
                     remove_empty_parents(&change.to);
                     Ok(())
                 }
+                Action::Tracks => undo_tracks(change),
                 Action::Test => Ok(()),
             }
         })();
+        // The file the rename replaced comes back from the recycle bin.
+        if result.is_ok()
+            && change.replaced
+            && matches!(
+                entry.action,
+                Action::Move | Action::Copy | Action::Hardlink | Action::Symlink
+            )
+            && !change.to.exists()
+        {
+            back_from_trash = restore_from_trash(&change.to).is_ok();
+        }
         match result {
             Ok(()) => {
                 report.restored += 1;
-                if change.replaced && entry.action != Action::Test {
+                if change.replaced
+                    && !back_from_trash
+                    && !matches!(entry.action, Action::Test | Action::Tracks)
+                {
                     report.in_trash.push(change.to.clone());
                 }
                 if change.lost {
@@ -662,6 +688,111 @@ fn undo_in(home: &Path, id: Option<&str>) -> Result<UndoReport, Error> {
     entries[index].undone = report.failed.is_empty();
     save(home, &entries)?;
     Ok(report)
+}
+
+/// Takes back what was done to the tracks of one file.
+fn undo_tracks(change: &Change) -> std::io::Result<()> {
+    use std::io::Error as IoError;
+    // Written to another folder: the original was never touched.
+    if !same_ignoring_case(&change.from, &change.to) {
+        fs::remove_file(&change.to)?;
+        return Ok(());
+    }
+    // Written anew in place: the original is in the recycle bin.
+    if change.replaced {
+        if change.lost {
+            return Err(IoError::other("original_deleted"));
+        }
+        let original = find_in_trash(&change.from).map_err(IoError::other)?;
+        if change.from.exists() {
+            trash::delete(&change.from).map_err(|_| IoError::other("no_trash"))?;
+        }
+        return restore_item(original).map_err(IoError::other);
+    }
+    // Changed in place: set flags, languages and names back.
+    let before = change
+        .tracks
+        .as_deref()
+        .ok_or_else(|| IoError::other("nothing_recorded"))?;
+    let tools = crate::tracks::Tools::find(&crate::settings::load().mkvtoolnix_path)
+        .ok_or_else(|| IoError::other("no_mkvtoolnix"))?;
+    crate::tracks::set_back(&tools, &change.from, before).map_err(IoError::other)
+}
+
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+fn same_trash_path(a: &Path, b: &Path) -> bool {
+    let clean = |p: &Path| {
+        let full = fs::canonicalize(p.parent().unwrap_or(p))
+            .map(|d| d.join(p.file_name().unwrap_or_default()))
+            .unwrap_or_else(|_| p.to_path_buf());
+        let text = full.to_string_lossy().into_owned();
+        let text = text
+            .strip_prefix(r"\\?\")
+            .map(str::to_string)
+            .unwrap_or(text);
+        if cfg!(windows) {
+            text.to_lowercase()
+        } else {
+            text
+        }
+    };
+    clean(a) == clean(b)
+}
+
+/// The newest item in the recycle bin that was at `path`.
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+fn find_in_trash(path: &Path) -> Result<trash::TrashItem, String> {
+    trash::os_limited::list()
+        .map_err(|_| "trash_unreadable".to_string())?
+        .into_iter()
+        .filter(|item| same_trash_path(&item.original_path(), path))
+        .max_by_key(|item| item.time_deleted)
+        .ok_or_else(|| "not_in_trash".to_string())
+}
+
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+fn restore_item(item: trash::TrashItem) -> Result<(), String> {
+    trash::os_limited::restore_all([item]).map_err(|_| "restore_failed".to_string())
+}
+
+#[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+fn find_in_trash(_path: &Path) -> Result<trash::TrashItem, String> {
+    Err("restore_by_hand".into())
+}
+
+#[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+fn restore_item(_item: trash::TrashItem) -> Result<(), String> {
+    Err("restore_by_hand".into())
+}
+
+/// Puts the newest file that was at `path` back from the recycle bin.
+fn restore_from_trash(path: &Path) -> Result<(), String> {
+    restore_item(find_in_trash(path)?)
+}
+
+/// Starts or continues the history entry of a batch of track changes and
+/// notes one file in it. Each file is written to the history at once, so a
+/// batch that breaks off can still be taken back as far as it got.
+///
+/// `run` is the id this returned for the batch's first file; `None` starts a
+/// new entry.
+pub fn note_tracks(run: Option<&str>, change: Change) -> Result<String, Error> {
+    note_tracks_in(&home(), run, change)
+}
+
+fn note_tracks_in(home: &Path, run: Option<&str>, change: Change) -> Result<String, Error> {
+    let mut entries = read(home);
+    if let Some(entry) = run.and_then(|id| {
+        entries
+            .iter_mut()
+            .find(|e| e.id == id && e.action == Action::Tracks && !e.undone)
+    }) {
+        entry.changes.push(change);
+        let id = entry.id.clone();
+        save(home, &entries)?;
+        return Ok(id);
+    }
+    record(home, Action::Tracks, &[change])
 }
 
 /// Removes folders that the rename created and the undo left empty.
@@ -713,6 +844,7 @@ mod tests {
             to: home.join(format!("new{n}.mkv")),
             replaced: false,
             lost: false,
+            tracks: None,
         };
         let mut journal = Journal::start(home, Action::Move).unwrap();
         journal.add(&change(1)).unwrap();
@@ -923,6 +1055,7 @@ mod tests {
             to: to.clone(),
             replaced: false,
             lost: true,
+            tracks: None,
         };
         let id = record(&home, Action::Move, &[change]).unwrap();
         let report = undo_in(&home, Some(&id)).unwrap();

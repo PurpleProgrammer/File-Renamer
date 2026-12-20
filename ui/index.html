@@ -376,6 +376,12 @@
               <label class="check"><input id="set-autostart" type="checkbox"> <span data-i18n="settings.autostart"></span></label>
               <p class="help" data-i18n="settings.autostart_help"></p>
             </div>
+            <div class="field">
+              <div class="update-row">
+                <button class="btn small" type="button" id="report-problem" data-i18n="report.button"></button>
+              </div>
+              <p class="help" data-i18n="report.button_help"></p>
+            </div>
           </fieldset>
           <fieldset class="set-group">
             <legend data-i18n="update.title"></legend>
@@ -408,6 +414,20 @@
   </div>
 
   <div class="tip" id="tip" role="tooltip" hidden></div>
+
+  <!-- A crash report, or the facts for reporting a problem. Nothing leaves the
+       computer unless the user sends it from GitHub's own page. -->
+  <dialog class="sheet" id="report" aria-labelledby="report-title">
+    <h2 id="report-title"></h2>
+    <p class="sheet-lead" id="report-lead"></p>
+    <pre class="report-text" id="report-text" tabindex="0"></pre>
+    <p class="help" data-i18n="report.privacy"></p>
+    <div class="sheet-foot">
+      <button class="btn quiet" type="button" id="report-close" data-i18n="report.close"></button>
+      <button class="btn" type="button" id="report-copy" data-i18n="report.copy" autofocus></button>
+      <button class="btn primary" type="button" id="report-send" data-i18n="report.send"></button>
+    </div>
+  </dialog>
 
   <script src="i18n.js"></script>
   <script src="app.js"></script>

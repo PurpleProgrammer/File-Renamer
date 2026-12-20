@@ -77,6 +77,17 @@ pub enum Outcome {
     Remuxed,
 }
 
+/// What [`apply`] did to one file, and what the history needs to take it back.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Applied {
+    pub outcome: Outcome,
+    /// Where the result is: the file itself, or its copy in the output folder.
+    pub target: PathBuf,
+    /// For [`crate::history::note_tracks`]; `None` when nothing changed.
+    #[serde(skip)]
+    pub change: Option<crate::history::Change>,
+}
+
 /// Where MKVToolNix is installed.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Tools {
@@ -397,7 +408,7 @@ pub fn apply(
     output: Option<&Path>,
     without_trash: bool,
     progress: impl FnMut(u8),
-) -> Result<Outcome, String> {
+) -> Result<Applied, String> {
     check_layout(model, layout)?;
     let tracks = read(tools, path)?;
     if !same_tracks(model, &tracks) {
@@ -425,7 +436,7 @@ pub fn apply_preset(
     output: Option<&Path>,
     without_trash: bool,
     progress: impl FnMut(u8),
-) -> Result<Outcome, String> {
+) -> Result<Applied, String> {
     let tracks = read(tools, path)?;
     let plan = preset.plan(&tracks)?;
     check_layout(&tracks, &plan.layout)?;
@@ -445,6 +456,29 @@ pub fn changes(tracks: &[Track], layout: &[Wanted]) -> bool {
     needs_remux(tracks, layout) || !edit_args(tracks, layout).is_empty()
 }
 
+/// Sets flags, languages and names of a file back to how `before` had
+/// them, for the undo of a change in place. Fails with `different_tracks`
+/// when the file no longer holds the same tracks.
+pub fn set_back(tools: &Tools, path: &Path, before: &[Track]) -> Result<(), String> {
+    let now = read(tools, path)?;
+    let same_order = now.len() == before.len()
+        && now
+            .iter()
+            .zip(before)
+            .all(|(a, b)| a.id == b.id && a.kind == b.kind && a.codec == b.codec);
+    if !same_order {
+        return Err("different_tracks".into());
+    }
+    let layout: Vec<Wanted> = before.iter().map(Wanted::from_track).collect();
+    let mut args: Vec<OsString> = vec![path.into()];
+    let edits = edit_args(&now, &layout);
+    if edits.is_empty() {
+        return Ok(());
+    }
+    args.extend(edits);
+    run(&tools.mkvpropedit, &args, |_| {})
+}
+
 /// Brings a file whose tracks are `tracks` to `layout`.
 fn write(
     tools: &Tools,
@@ -454,7 +488,7 @@ fn write(
     output: Option<&Path>,
     without_trash: bool,
     mut progress: impl FnMut(u8),
-) -> Result<Outcome, String> {
+) -> Result<Applied, String> {
     let file_name = path.file_name().ok_or("bad_path")?;
     let target = output.map(|dir| dir.join(file_name));
     if let Some(target) = &target {
@@ -465,19 +499,24 @@ fn write(
 
     if !needs_remux(tracks, layout) {
         let edits = edit_args(tracks, layout);
+        let unchanged = |target: PathBuf| Applied {
+            outcome: Outcome::Unchanged,
+            target,
+            change: None,
+        };
         let edit_in = match &target {
-            None if edits.is_empty() => return Ok(Outcome::Unchanged),
+            None if edits.is_empty() => return Ok(unchanged(path.to_path_buf())),
             None => path.to_path_buf(),
             // The original stays as it is; the copy is changed.
             Some(target) => {
                 std::fs::copy(path, target).map_err(|e| e.to_string())?;
                 if edits.is_empty() {
-                    return Ok(Outcome::Unchanged);
+                    return Ok(unchanged(target.clone()));
                 }
                 target.clone()
             }
         };
-        let mut args: Vec<OsString> = vec![edit_in.into()];
+        let mut args: Vec<OsString> = vec![edit_in.clone().into()];
         args.extend(edits);
         let result = run(&tools.mkvpropedit, &args, |_| {});
         if result.is_err() {
@@ -485,7 +524,17 @@ fn write(
                 let _ = std::fs::remove_file(target);
             }
         }
-        return result.map(|()| Outcome::Edited);
+        return result.map(|()| Applied {
+            outcome: Outcome::Edited,
+            change: Some(crate::history::Change {
+                from: path.to_path_buf(),
+                to: edit_in.clone(),
+                replaced: false,
+                lost: false,
+                tracks: Some(tracks.to_vec()),
+            }),
+            target: edit_in,
+        });
     }
 
     let part = work_file(target.as_deref().unwrap_or(path));
@@ -497,18 +546,28 @@ fn write(
         let _ = std::fs::remove_file(&part);
         return Err(e);
     }
-    let place = match &target {
-        Some(target) => target.clone(),
-        None => {
-            if let Err(e) = crate::history::discard(path, without_trash) {
+    let (place, lost) = match &target {
+        Some(target) => (target.clone(), false),
+        None => match crate::history::discard(path, without_trash) {
+            Ok(lost) => (path.to_path_buf(), lost),
+            Err(e) => {
                 let _ = std::fs::remove_file(&part);
                 return Err(e);
             }
-            path.to_path_buf()
-        }
+        },
     };
     std::fs::rename(&part, &place).map_err(|e| e.to_string())?;
-    Ok(Outcome::Remuxed)
+    Ok(Applied {
+        outcome: Outcome::Remuxed,
+        change: Some(crate::history::Change {
+            from: path.to_path_buf(),
+            to: place.clone(),
+            replaced: target.is_none() && !lost,
+            lost,
+            tracks: Some(tracks.to_vec()),
+        }),
+        target: place,
+    })
 }
 
 /// Runs a tool of MKVToolNix in its GUI mode and passes the percentages it

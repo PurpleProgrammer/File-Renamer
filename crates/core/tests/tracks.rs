@@ -62,13 +62,17 @@ fn reads_reorders_and_marks() {
     layout[1].default = true;
     layout[1].forced = true;
     layout[1].name = "Deutsch".into();
-    let outcome = tracks::apply(&tools, &file, &model, &layout, None, false, |_| {}).unwrap();
+    let outcome = tracks::apply(&tools, &file, &model, &layout, None, false, |_| {})
+        .unwrap()
+        .outcome;
     assert_eq!(outcome, Outcome::Edited);
     let now = tracks::read(&tools, &file).unwrap();
     assert!(!now[0].default && now[1].default && now[1].forced);
     assert_eq!(now[1].name, "Deutsch");
     // A second time there is nothing to do.
-    let outcome = tracks::apply(&tools, &file, &model, &layout, None, false, |_| {}).unwrap();
+    let outcome = tracks::apply(&tools, &file, &model, &layout, None, false, |_| {})
+        .unwrap()
+        .outcome;
     assert_eq!(outcome, Outcome::Unchanged);
 
     // German first, French removed, written into another folder.
@@ -90,7 +94,8 @@ fn reads_reorders_and_marks() {
         false,
         |_| {},
     )
-    .unwrap();
+    .unwrap()
+    .outcome;
     assert_eq!(outcome, Outcome::Remuxed);
     let written = out.path().join("a.mkv");
     let now = tracks::read(&tools, &written).unwrap();
@@ -163,7 +168,9 @@ fn a_preset_arranges_files_with_different_tracks() {
         ..Preset::default()
     };
     for file in [&full, &short] {
-        let outcome = tracks::apply_preset(&tools, file, &preset, None, true, |_| {}).unwrap();
+        let outcome = tracks::apply_preset(&tools, file, &preset, None, true, |_| {})
+            .unwrap()
+            .outcome;
         assert_eq!(outcome, Outcome::Remuxed);
     }
     assert_eq!(languages(&tools, &full), ["de", "en"]);
@@ -172,5 +179,61 @@ fn a_preset_arranges_files_with_different_tracks() {
     assert!(now[0].default && now[0].forced && !now[1].default);
     // Arranged already: nothing more to do.
     let again = tracks::apply_preset(&tools, &full, &preset, None, true, |_| {}).unwrap();
-    assert_eq!(again, Outcome::Unchanged);
+    assert_eq!(again.outcome, Outcome::Unchanged);
+}
+
+/// Changes in place, written anew and into another folder: the history takes
+/// each of them back.
+#[test]
+fn track_changes_can_be_taken_back() {
+    use file_renamer_core::history;
+    let Some(tools) = tools() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    // History, settings and recycle bin of this test stay in its own folder.
+    std::env::set_var("FILE_RENAMER_HOME", dir.path().join("home"));
+    std::env::set_var("XDG_DATA_HOME", dir.path().join("data"));
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let file = sample(&tools, &work, "a.mkv");
+    let model = tracks::read(&tools, &file).unwrap();
+
+    // 1. Flags and a name, in place.
+    let mut layout: Vec<Wanted> = model.iter().map(Wanted::from_track).collect();
+    layout[0].default = false;
+    layout[2].default = true;
+    layout[2].name = "Français".into();
+    let done = tracks::apply(&tools, &file, &model, &layout, None, false, |_| {}).unwrap();
+    assert_eq!(done.outcome, Outcome::Edited);
+    let run = history::note_tracks(None, done.change.unwrap()).unwrap();
+
+    // 2. Same batch: another file, written into another folder.
+    let second = sample(&tools, &work, "b.mkv");
+    let out = dir.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    let mut reorder: Vec<Wanted> = model.iter().map(Wanted::from_track).collect();
+    reorder.swap(0, 1);
+    let done = tracks::apply(&tools, &second, &model, &reorder, Some(&out), false, |_| {}).unwrap();
+    assert_eq!(done.outcome, Outcome::Remuxed);
+    let same = history::note_tracks(Some(&run), done.change.unwrap()).unwrap();
+    assert_eq!(same, run, "one batch, one history entry");
+    assert_eq!(history::load().iter().filter(|e| e.id == run).count(), 1);
+
+    let report = history::undo(Some(&run)).unwrap();
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.restored, 2);
+    let back = tracks::read(&tools, &file).unwrap();
+    assert!(back[0].default && !back[2].default);
+    assert_eq!(back[2].name, "");
+    assert!(!out.join("b.mkv").exists());
+
+    // 3. Written anew in place: the original comes back from the recycle bin.
+    let mut drop_fr: Vec<Wanted> = model.iter().map(Wanted::from_track).collect();
+    drop_fr[2].keep = false;
+    let done = tracks::apply(&tools, &file, &model, &drop_fr, None, false, |_| {}).unwrap();
+    assert_eq!(done.outcome, Outcome::Remuxed);
+    assert_eq!(languages(&tools, &file), ["en", "de"]);
+    let run = history::note_tracks(None, done.change.unwrap()).unwrap();
+    let report = history::undo(Some(&run)).unwrap();
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(languages(&tools, &file), ["en", "de", "fr"]);
 }

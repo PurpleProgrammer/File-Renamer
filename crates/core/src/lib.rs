@@ -6,6 +6,7 @@
 
 pub mod archive;
 pub mod checksum;
+pub mod crash;
 pub mod engine;
 pub mod episodes;
 pub mod history;

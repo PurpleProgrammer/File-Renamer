@@ -6,6 +6,7 @@ mod shell;
 
 use file_renamer_core::archive;
 use file_renamer_core::checksum::{self, Algo, Check, Sum};
+use file_renamer_core::crash;
 use file_renamer_core::engine::{self, Item, Mode, Plan, Request};
 use file_renamer_core::history::{self, Action, ApplyReport, Entry, OnConflict, UndoReport};
 use file_renamer_core::provider::{CachedHttp, Episode, Http as _, Source, UreqHttp};
@@ -222,6 +223,25 @@ async fn tracks_read(path: PathBuf) -> Result<Vec<Track>, String> {
     blocking(move || tracks::read(&track_tools()?, &path)).await?
 }
 
+/// What changing the tracks of one file did. `run` is the history entry of
+/// the batch: the UI passes it back with the next file of the same batch.
+#[derive(Serialize)]
+struct TrackDone {
+    outcome: Outcome,
+    run: Option<String>,
+}
+
+fn note_tracks(run: Option<String>, applied: tracks::Applied) -> TrackDone {
+    let run = match applied.change {
+        Some(change) => history::note_tracks(run.as_deref(), change).ok().or(run),
+        None => run,
+    };
+    TrackDone {
+        outcome: applied.outcome,
+        run,
+    }
+}
+
 #[derive(Clone, Serialize)]
 struct TrackProgress {
     path: PathBuf,
@@ -237,12 +257,13 @@ async fn tracks_apply(
     model: Vec<Track>,
     layout: Vec<Wanted>,
     output: Option<PathBuf>,
-) -> Result<Outcome, String> {
+    run: Option<String>,
+) -> Result<TrackDone, String> {
     blocking(move || {
         let tools = track_tools()?;
         let without_trash = settings::load().replace_without_trash;
         let mut last = None;
-        tracks::apply(
+        let applied = tracks::apply(
             &tools,
             &path,
             &model,
@@ -261,7 +282,8 @@ async fn tracks_apply(
                     );
                 }
             },
-        )
+        )?;
+        Ok(note_tracks(run, applied))
     })
     .await?
 }
@@ -299,12 +321,13 @@ async fn tracks_apply_preset(
     path: PathBuf,
     preset: Preset,
     output: Option<PathBuf>,
-) -> Result<Outcome, String> {
+    run: Option<String>,
+) -> Result<TrackDone, String> {
     blocking(move || {
         let tools = track_tools()?;
         let without_trash = settings::load().replace_without_trash;
         let mut last = None;
-        tracks::apply_preset(
+        let applied = tracks::apply_preset(
             &tools,
             &path,
             &preset,
@@ -322,7 +345,8 @@ async fn tracks_apply_preset(
                     );
                 }
             },
-        )
+        )?;
+        Ok(note_tracks(run, applied))
     })
     .await?
 }
@@ -570,6 +594,43 @@ fn open_releases(page: State<'_, ReleasePage>) -> Result<(), String> {
     shell::open_url(found.as_deref().unwrap_or(RELEASES))
 }
 
+/// The newest crash report the user has not seen yet.
+#[tauri::command]
+fn crash_pending() -> Option<crash::Report> {
+    crash::pending()
+}
+
+#[tauri::command]
+fn crash_seen(id: String) -> Result<(), String> {
+    crash::seen(&id).map_err(|e| e.to_string())
+}
+
+/// Opens a new issue on GitHub with the report filled in; the user sends it there.
+#[tauri::command]
+fn crash_send(title: String, text: String) -> Result<(), String> {
+    shell::open_url(&crash::issue_url(&title, &text))
+}
+
+/// Version, system and the latest errors of the interface, for reporting a
+/// problem when nothing crashed.
+#[tauri::command]
+fn crash_about() -> String {
+    let mut text = crash::about("Renovo app");
+    if let Ok(tools) = track_tools() {
+        text.push_str(&format!(
+            "MKVToolNix: {}\n",
+            tools.version().unwrap_or_default()
+        ));
+    }
+    text
+}
+
+/// A script error in the window: noted for the next report.
+#[tauri::command]
+fn ui_error(line: String) {
+    let _ = crash::note_ui_error(&line);
+}
+
 const RELEASES: &str = "https://github.com/PurpleProgrammer/Renovo/releases/latest";
 
 /// Files and folders the app was started with, as the Explorer menu does.
@@ -648,6 +709,7 @@ fn watch_folders(app: AppHandle, watching: Watching, handled: Handled) {
 }
 
 fn main() {
+    crash::install("Renovo app");
     let watching = Watching::default();
     let watching_thread = watching.clone();
     let handled = Handled::default();
@@ -709,7 +771,12 @@ fn main() {
             tracks_apply_preset,
             update_check,
             update_install,
-            open_releases
+            open_releases,
+            crash_pending,
+            crash_seen,
+            crash_send,
+            crash_about,
+            ui_error
         ])
         .manage(Pending::default())
         .manage(ReleasePage::default())
@@ -738,4 +805,54 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("File Renamer could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_existing_paths_count_as_started_with() {
+        let dir = std::env::temp_dir();
+        let args = [
+            "renovo.exe",
+            dir.to_str().unwrap(),
+            "--hidden",
+            "no/such/file.mkv",
+        ]
+        .map(std::ffi::OsString::from);
+        assert_eq!(paths_among(args.into_iter()), vec![dir]);
+    }
+
+    #[test]
+    fn a_file_that_stayed_as_it_was_keeps_the_batch() {
+        let applied = tracks::Applied {
+            outcome: Outcome::Unchanged,
+            target: PathBuf::from("a.mkv"),
+            change: None,
+        };
+        let done = note_tracks(Some("20261220-1".into()), applied);
+        assert_eq!(done.outcome, Outcome::Unchanged);
+        assert_eq!(done.run.as_deref(), Some("20261220-1"));
+    }
+
+    #[test]
+    fn every_command_the_interface_calls_exists() {
+        let script = include_str!("../../ui/app.js");
+        let source = include_str!("main.rs");
+        let handler = source
+            .split("generate_handler![")
+            .nth(1)
+            .and_then(|rest| rest.split(']').next())
+            .unwrap();
+        let commands: Vec<&str> = handler.split(',').map(str::trim).collect();
+        let mut missing = Vec::new();
+        for call in script.split("invoke('").skip(1) {
+            let name = call.split('\'').next().unwrap();
+            if !commands.contains(&name) && !missing.contains(&name) {
+                missing.push(name);
+            }
+        }
+        assert!(missing.is_empty(), "not in generate_handler: {missing:?}");
+    }
 }

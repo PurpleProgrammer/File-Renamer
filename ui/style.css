@@ -468,3 +468,26 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
   .page-head, .toolbar, .form { padding-left: 12px; padding-right: 12px; }
   .toast { left: 50%; max-width: calc(100vw - 24px); }
 }
+
+/* Sheets: a window over the app for one short task. */
+dialog.sheet {
+  width: min(620px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 24px 26px 20px;
+  color: var(--ink); background: var(--rv-panel); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.5);
+}
+dialog.sheet[open] { display: flex; flex-direction: column; gap: 12px; }
+dialog.sheet::backdrop { background: rgb(10 10 14 / 0.62); }
+dialog.sheet h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.sheet-lead { margin: 0; color: var(--slate); max-width: 60ch; }
+.sheet-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.sheet-foot .btn.quiet { margin-right: auto; }
+.report-text {
+  margin: 0; padding: 12px 14px; min-height: 120px; max-height: 280px; overflow: auto;
+  font: 400 12.5px/1.5 var(--mono); color: var(--rv-muted); white-space: pre-wrap; word-break: break-word;
+  background: var(--rv-bg); border: 1px solid var(--line); border-radius: var(--rv-radius);
+}
+.report-text:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  dialog.sheet[open] { animation: sheet-in 160ms ease-out; }
+  @keyframes sheet-in { from { opacity: 0; transform: translateY(8px); } }
+}
