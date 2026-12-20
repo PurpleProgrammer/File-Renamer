@@ -3,31 +3,39 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>File Renamer</title>
-  <link rel="icon" href="icon.svg">
+  <title>Renovo</title>
+  <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div class="app">
-    <nav class="rail" aria-label="Bereiche">
+    <nav class="rail" aria-label="Bereiche" data-i18n-aria="nav.label">
       <div class="brand">
-        <img src="icon.svg" alt="" width="28" height="28">
-        <span>File Renamer</span>
+        <img src="icon.png" alt="" width="44" height="44">
+        <span class="brand-name">Renovo</span>
       </div>
-      <div class="rail-group" role="tablist">
-        <button class="rail-item" data-view="movie" data-i18n="nav.movie"></button>
-        <button class="rail-item" data-view="series" data-i18n="nav.series"></button>
-        <button class="rail-item" data-view="music" data-i18n="nav.music"></button>
-        <button class="rail-item" data-view="photo" data-i18n="nav.photo"></button>
-        <button class="rail-item" data-view="general" data-i18n="nav.general"></button>
+      <p class="brand-claim">Give your files a new name.</p>
+      <div class="rail-scroll">
+      <div class="rail-group rail-rename" role="group" aria-labelledby="nav-rename">
+        <p class="rail-head" id="nav-rename" data-i18n="nav.group_rename"></p>
+        <button class="rail-item" data-view="movie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v18H3zM7 3v18M17 3v18M3 9h4M3 15h4M17 9h4M17 15h4"/></svg><span data-i18n="nav.movie"></span></button>
+        <button class="rail-item" data-view="series"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v14H2zM8 22h8"/></svg><span data-i18n="nav.series"></span></button>
+        <button class="rail-item" data-view="music"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 18V6l12-3v12M8 18a3 3 0 1 1-3-3h3M20 15a3 3 0 1 1-3-3h3"/></svg><span data-i18n="nav.music"></span></button>
+        <button class="rail-item" data-view="photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v18H3zM3 17l6-6 4 4 3-3 5 5M15 7h1"/></svg><span data-i18n="nav.photo"></span></button>
+        <button class="rail-item" data-view="general"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h8l2 3h10v12H2z"/></svg><span data-i18n="nav.general"></span></button>
       </div>
-      <div class="rail-group rail-tools">
-        <button class="rail-item" data-view="subtitles" data-i18n="nav.subtitles"></button>
-        <button class="rail-item" data-view="archives" data-i18n="nav.archives"></button>
-        <button class="rail-item" data-view="tracks" data-i18n="nav.tracks"></button>
-        <button class="rail-item" data-view="checksums" data-i18n="nav.checksums"></button>
-        <button class="rail-item" data-view="history" data-i18n="nav.history"></button>
-        <button class="rail-item" data-view="settings" data-i18n="nav.settings"></button>
+      <div class="rail-group rail-tools" role="group" aria-labelledby="nav-tools">
+        <p class="rail-head" id="nav-tools" data-i18n="nav.group_tools"></p>
+        <button class="rail-item" data-view="subtitles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20v16H2zM5 12h5M14 12h5M5 16h14"/></svg><span data-i18n="nav.subtitles"></span></button>
+        <button class="rail-item" data-view="archives"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8h20v13H2zM2 4h20v4H2zM10 12h4"/></svg><span data-i18n="nav.archives"></span></button>
+        <button class="rail-item" data-view="tracks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18M7 4v4M16 10v4M10 16v4"/></svg><span data-i18n="nav.tracks"></span></button>
+        <button class="rail-item" data-view="checksums"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3L6 21M18 3l-3 18M3 9h18M2 15h18"/></svg><span data-i18n="nav.checksums"></span></button>
+      </div>
+      <div class="rail-group rail-manage" role="group" aria-labelledby="nav-manage">
+        <p class="rail-head" id="nav-manage" data-i18n="nav.group_manage"></p>
+        <button class="rail-item" data-view="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2"/></svg><span data-i18n="nav.history"></span></button>
+        <button class="rail-item" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7zM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/></svg><span data-i18n="nav.settings"></span></button>
+      </div>
       </div>
       <div class="rail-foot" id="version"></div>
     </nav>
@@ -35,8 +43,18 @@
     <main class="stage">
       <!-- Rename: one layout for all five kinds of files -->
       <section class="view" id="view-rename" hidden>
+        <div class="view-head">
+          <h1 id="rename-title"></h1>
+          <div class="pick-bar">
+            <label class="check"><input type="checkbox" id="recursive" checked> <span data-i18n="pick.recursive"></span></label>
+            <button class="btn quiet" id="clear" data-i18n="pick.clear"></button>
+            <button class="btn outline" data-pick="files" data-i18n="pick.add"></button>
+            <button class="btn outline" data-pick="folder" data-i18n="pick.folder"></button>
+          </div>
+        </div>
+
         <header class="controls">
-          <div class="field grow">
+          <div class="field field-template">
             <label for="template" data-i18n="rename.template"></label>
             <input id="template" type="text" spellcheck="false" autocomplete="off">
             <div class="chips" id="chips" aria-label="Platzhalter"></div>
@@ -53,6 +71,28 @@
             <label for="query" data-i18n="rename.query"></label>
             <input id="query" type="text" spellcheck="false" autocomplete="off">
           </div>
+          <div class="field">
+            <label for="action" data-i18n="rename.action"></label>
+            <select id="action">
+              <option value="move" data-i18n="action.move"></option>
+              <option value="copy" data-i18n="action.copy"></option>
+              <option value="hardlink" data-i18n="action.hardlink"></option>
+              <option value="symlink" data-i18n="action.symlink"></option>
+              <option value="test" data-i18n="action.test"></option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="output" data-i18n="rename.output"></label>
+            <button class="btn select-like" id="output" type="button" title=""></button>
+          </div>
+          <div class="field">
+            <label for="conflict" data-i18n="rename.conflict"></label>
+            <select id="conflict">
+              <option value="skip" data-i18n="conflict.skip"></option>
+              <option value="index" data-i18n="conflict.index"></option>
+              <option value="overwrite" data-i18n="conflict.overwrite"></option>
+            </select>
+          </div>
         </header>
 
         <div class="rules" id="rules-panel" hidden>
@@ -63,6 +103,10 @@
           <ol class="rule-list" id="rule-list"></ol>
         </div>
 
+        <div class="list-head">
+          <h2 data-i18n="rename.preview"></h2>
+          <span class="list-count" id="rename-count" aria-live="polite"></span>
+        </div>
         <div class="table-wrap" id="drop-rename">
           <div class="empty" id="rename-empty">
             <p class="empty-title" data-i18n="empty.title"></p>
@@ -87,25 +131,7 @@
 
         <footer class="actionbar">
           <div class="summary" id="summary" aria-live="polite"></div>
-          <div class="bar-tools">
-            <button class="btn quiet" data-pick="files" data-i18n="pick.add"></button>
-            <button class="btn quiet" id="clear" data-i18n="pick.clear"></button>
-            <label class="check"><input type="checkbox" id="recursive" checked> <span data-i18n="pick.recursive"></span></label>
-          </div>
           <div class="bar-go">
-            <button class="btn quiet" id="output" title=""></button>
-            <select id="action" aria-label="Aktion">
-              <option value="move" data-i18n="action.move"></option>
-              <option value="copy" data-i18n="action.copy"></option>
-              <option value="hardlink" data-i18n="action.hardlink"></option>
-              <option value="symlink" data-i18n="action.symlink"></option>
-              <option value="test" data-i18n="action.test"></option>
-            </select>
-            <select id="conflict" aria-label="Bei belegtem Namen">
-              <option value="skip" data-i18n="conflict.skip"></option>
-              <option value="index" data-i18n="conflict.index"></option>
-              <option value="overwrite" data-i18n="conflict.overwrite"></option>
-            </select>
             <button class="btn primary" id="go" disabled></button>
           </div>
         </footer>
@@ -262,94 +288,111 @@
           <h1 data-i18n="settings.title"></h1>
         </header>
         <form class="form" id="settings-form">
-          <div class="field">
-            <label for="set-key" data-i18n="settings.key"></label>
-            <input id="set-key" type="password" spellcheck="false" autocomplete="off">
-            <p class="help" data-i18n="settings.key_help"></p>
-          </div>
-          <div class="field">
-            <label for="set-lang" data-i18n="settings.lang"></label>
-            <select id="set-lang">
-              <option value="de">Deutsch</option>
-              <option value="en">English</option>
-              <option value="fr">Français</option>
-              <option value="it">Italiano</option>
-              <option value="es">Español</option>
-            </select>
-            <p class="help" data-i18n="settings.lang_help"></p>
-          </div>
-          <div class="field">
-            <label for="set-series" data-i18n="settings.series"></label>
-            <select id="set-series">
-              <option value="tvmaze" data-i18n="settings.series_tvmaze"></option>
-              <option value="tmdb" data-i18n="settings.series_tmdb"></option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="set-acoustid" data-i18n="settings.acoustid"></label>
-            <input id="set-acoustid" type="password" spellcheck="false" autocomplete="off">
-            <p class="help" data-i18n="settings.acoustid_help"></p>
-          </div>
-          <div class="field">
-            <label for="set-os-key" data-i18n="settings.os_key"></label>
-            <input id="set-os-key" type="password" spellcheck="false" autocomplete="off">
-            <p class="help" data-i18n="settings.os_key_help"></p>
-            <div class="pair">
-              <input id="set-os-user" type="text" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.os_user">
-              <input id="set-os-password" type="password" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.os_password">
+          <fieldset class="set-group">
+            <legend data-i18n="settings.group_language"></legend>
+            <div class="field">
+              <label for="set-ui" data-i18n="settings.ui"></label>
+              <select id="set-ui">
+                <option value="" data-i18n="settings.ui_system"></option>
+                <option value="de">Deutsch</option>
+                <option value="en">English</option>
+              </select>
             </div>
-            <p class="help" data-i18n="settings.os_login_help"></p>
-            <input id="set-os-langs" type="text" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.os_langs">
-            <p class="help" data-i18n="settings.os_langs_help"></p>
-          </div>
-          <div class="field">
-            <label for="set-mkvtoolnix" data-i18n="settings.mkvtoolnix"></label>
-            <input id="set-mkvtoolnix" type="text" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.mkvtoolnix_ph">
-            <p class="help" id="set-mkvtoolnix-help"></p>
-          </div>
-          <div class="field">
-            <label for="set-ui" data-i18n="settings.ui"></label>
-            <select id="set-ui">
-              <option value="" data-i18n="settings.ui_system"></option>
-              <option value="de">Deutsch</option>
-              <option value="en">English</option>
-            </select>
-          </div>
-          <div class="field" id="set-menu-field" hidden>
-            <label class="check"><input id="set-menu" type="checkbox"> <span data-i18n="settings.menu"></span></label>
-            <p class="help" data-i18n="settings.menu_help"></p>
-          </div>
-          <div class="field" id="watch-field">
-            <label data-i18n="watch.title"></label>
-            <p class="help" data-i18n="watch.help"></p>
-            <div class="watch-list" id="watch-list"></div>
-            <div><button class="btn small" type="button" id="watch-add" data-i18n="watch.add"></button></div>
-          </div>
-          <div class="field">
-            <label class="check"><input id="set-no-trash" type="checkbox"> <span data-i18n="settings.no_trash"></span></label>
-            <p class="help" data-i18n="settings.no_trash_help"></p>
-          </div>
-          <div class="field">
-            <label class="check"><input id="set-background" type="checkbox"> <span data-i18n="settings.background"></span></label>
-            <p class="help" data-i18n="settings.background_help"></p>
-          </div>
-          <div class="field" id="set-autostart-field" hidden>
-            <label class="check"><input id="set-autostart" type="checkbox"> <span data-i18n="settings.autostart"></span></label>
-            <p class="help" data-i18n="settings.autostart_help"></p>
-          </div>
-          <div class="field" id="update-field">
-            <label data-i18n="update.title"></label>
-            <div class="update-row">
-              <button class="btn small" type="button" id="update-check" data-i18n="update.check"></button>
-              <button class="btn small primary" type="button" id="update-install" hidden></button>
-              <button class="btn small quiet" type="button" id="update-page" data-i18n="update.page" hidden></button>
+            <div class="field">
+              <label for="set-lang" data-i18n="settings.lang"></label>
+              <select id="set-lang">
+                <option value="de">Deutsch</option>
+                <option value="en">English</option>
+                <option value="fr">Français</option>
+                <option value="it">Italiano</option>
+                <option value="es">Español</option>
+              </select>
+              <p class="help" data-i18n="settings.lang_help"></p>
             </div>
-            <p class="help" id="update-status" aria-live="polite"></p>
-            <label class="check"><input id="set-updates" type="checkbox"> <span data-i18n="update.at_start"></span></label>
-            <p class="help" data-i18n="update.help"></p>
-            <label class="check"><input id="set-beta" type="checkbox"> <span data-i18n="update.beta"></span></label>
-            <p class="help" data-i18n="update.beta_help"></p>
-          </div>
+          </fieldset>
+          <fieldset class="set-group">
+            <legend data-i18n="settings.group_services"></legend>
+            <div class="field">
+              <label for="set-key" data-i18n="settings.key"></label>
+              <input id="set-key" type="password" spellcheck="false" autocomplete="off">
+              <p class="help" data-i18n="settings.key_help"></p>
+            </div>
+            <div class="field">
+              <label for="set-series" data-i18n="settings.series"></label>
+              <select id="set-series">
+                <option value="tvmaze" data-i18n="settings.series_tvmaze"></option>
+                <option value="tmdb" data-i18n="settings.series_tmdb"></option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="set-acoustid" data-i18n="settings.acoustid"></label>
+              <input id="set-acoustid" type="password" spellcheck="false" autocomplete="off">
+              <p class="help" data-i18n="settings.acoustid_help"></p>
+            </div>
+            <div class="field">
+              <label for="set-os-key" data-i18n="settings.os_key"></label>
+              <input id="set-os-key" type="password" spellcheck="false" autocomplete="off">
+              <p class="help" data-i18n="settings.os_key_help"></p>
+              <div class="pair">
+                <input id="set-os-user" type="text" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.os_user">
+                <input id="set-os-password" type="password" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.os_password">
+              </div>
+              <p class="help" data-i18n="settings.os_login_help"></p>
+              <input id="set-os-langs" type="text" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.os_langs">
+              <p class="help" data-i18n="settings.os_langs_help"></p>
+            </div>
+          </fieldset>
+          <fieldset class="set-group">
+            <legend data-i18n="settings.group_tools"></legend>
+            <div class="field">
+              <label for="set-mkvtoolnix" data-i18n="settings.mkvtoolnix"></label>
+              <input id="set-mkvtoolnix" type="text" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.mkvtoolnix_ph">
+              <p class="help" id="set-mkvtoolnix-help"></p>
+            </div>
+          </fieldset>
+          <fieldset class="set-group">
+            <legend data-i18n="watch.title"></legend>
+            <div class="field" id="watch-field">
+              <p class="help" data-i18n="watch.help"></p>
+              <div class="watch-list" id="watch-list"></div>
+              <div><button class="btn small" type="button" id="watch-add" data-i18n="watch.add"></button></div>
+            </div>
+          </fieldset>
+          <fieldset class="set-group">
+            <legend data-i18n="settings.group_system"></legend>
+            <div class="field">
+              <label class="check"><input id="set-no-trash" type="checkbox"> <span data-i18n="settings.no_trash"></span></label>
+              <p class="help" data-i18n="settings.no_trash_help"></p>
+            </div>
+            <div class="field" id="set-menu-field" hidden>
+              <label class="check"><input id="set-menu" type="checkbox"> <span data-i18n="settings.menu"></span></label>
+              <p class="help" data-i18n="settings.menu_help"></p>
+            </div>
+            <div class="field">
+              <label class="check"><input id="set-background" type="checkbox"> <span data-i18n="settings.background"></span></label>
+              <p class="help" data-i18n="settings.background_help"></p>
+            </div>
+            <div class="field" id="set-autostart-field" hidden>
+              <label class="check"><input id="set-autostart" type="checkbox"> <span data-i18n="settings.autostart"></span></label>
+              <p class="help" data-i18n="settings.autostart_help"></p>
+            </div>
+          </fieldset>
+          <fieldset class="set-group">
+            <legend data-i18n="update.title"></legend>
+            <div class="field" id="update-field">
+              <div class="update-row">
+                <button class="btn small" type="button" id="update-check" data-i18n="update.check"></button>
+                <button class="btn small primary" type="button" id="update-install" hidden></button>
+                <button class="btn small quiet" type="button" id="update-page" data-i18n="update.page" hidden></button>
+              </div>
+              <p class="help" id="update-status" aria-live="polite"></p>
+              <label class="check"><input id="set-updates" type="checkbox"> <span data-i18n="update.at_start"></span></label>
+              <p class="help" data-i18n="update.help"></p>
+              <label class="check"><input id="set-beta" type="checkbox"> <span data-i18n="update.beta"></span></label>
+              <p class="help" data-i18n="update.beta_help"></p>
+            </div>
+
+          </fieldset>
           <div class="form-foot">
             <button class="btn primary" type="submit" data-i18n="settings.save"></button>
             <span class="note" id="settings-home"></span>

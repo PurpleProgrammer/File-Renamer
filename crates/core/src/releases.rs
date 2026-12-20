@@ -10,7 +10,7 @@ use serde_json::Value as Json;
 
 /// The list of releases, newest first. Drafts are only seen by the owner.
 pub const LIST: &str =
-    "https://api.github.com/repos/PurpleProgrammer/File-Renamer/releases?per_page=30";
+    "https://api.github.com/repos/PurpleProgrammer/Renovo/releases?per_page=30";
 
 /// The file in each release that tells the updater what to download.
 pub const UPDATER_FILE: &str = "latest.json";

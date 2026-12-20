@@ -3,10 +3,10 @@ resolver = "2"
 members = ["crates/core", "crates/cli", "src-tauri"]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 authors = ["PurpleProgrammer"]
-repository = "https://github.com/PurpleProgrammer/File-Renamer"
+repository = "https://github.com/PurpleProgrammer/Renovo"
 license = "MIT"
 
 [profile.release]
