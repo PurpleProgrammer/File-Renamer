@@ -13,6 +13,9 @@ use std::fs;
 pub struct Settings {
     /// The user's own TMDb API key or read access token.
     pub tmdb_key: String,
+    /// The API key for TheTVDB and the PIN of the user's subscription there.
+    pub tvdb_key: String,
+    pub tvdb_pin: String,
     /// Language for titles from online sources, e.g. `de` or `en`.
     pub language: String,
     /// Interface language (`de`, `en`); empty follows the system.
@@ -57,6 +60,20 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// The key for an online source, if it needs one and it is set.
+    pub fn source_key(&self, source: Source) -> Option<String> {
+        let key = match source {
+            Source::Tmdb => &self.tmdb_key,
+            Source::Tvdb => &self.tvdb_key,
+            Source::Tvmaze => return None,
+        };
+        Some(key.clone()).filter(|k| !k.is_empty())
+    }
+
+    pub fn subscriber_pin(&self) -> Option<String> {
+        Some(self.tvdb_pin.clone()).filter(|p| !p.is_empty())
+    }
+
     /// The subtitle languages that are wanted, the most wanted first.
     pub fn wanted_subtitles(&self) -> Vec<String> {
         let list = crate::subtitles::languages(&self.subtitle_languages);
@@ -80,6 +97,8 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             tmdb_key: String::new(),
+            tvdb_key: String::new(),
+            tvdb_pin: String::new(),
             language: "de".into(),
             ui_language: String::new(),
             series_source: Source::Tvmaze,

@@ -65,7 +65,9 @@
             <select id="source">
               <option value="tmdb">TMDb</option>
               <option value="tvmaze">TVmaze</option>
+              <option value="tvdb">TheTVDB</option>
             </select>
+            <p class="help" id="tvdb-credit" hidden><span data-i18n="rename.tvdb_credit"></span> <button class="link" type="button" data-link="tvdb">TheTVDB.com</button></p>
           </div>
           <div class="field online-only">
             <label for="query" data-i18n="rename.query"></label>
@@ -322,7 +324,17 @@
               <select id="set-series">
                 <option value="tvmaze" data-i18n="settings.series_tvmaze"></option>
                 <option value="tmdb" data-i18n="settings.series_tmdb"></option>
+                <option value="tvdb" data-i18n="settings.series_tvdb"></option>
               </select>
+            </div>
+            <div class="field">
+              <label for="set-tvdb-key" data-i18n="settings.tvdb_key"></label>
+              <div class="pair">
+                <input id="set-tvdb-key" type="password" spellcheck="false" autocomplete="off">
+                <input id="set-tvdb-pin" type="password" spellcheck="false" autocomplete="off" data-i18n-placeholder="settings.tvdb_pin">
+              </div>
+              <p class="help" data-i18n="settings.tvdb_help"></p>
+              <div><button class="btn small" type="button" data-link="tvdb_key" data-i18n="settings.get_tvdb"></button></div>
             </div>
             <div class="field">
               <label for="set-acoustid" data-i18n="settings.acoustid"></label>

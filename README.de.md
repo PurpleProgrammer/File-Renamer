@@ -15,7 +15,7 @@ Bis Version 0.8 hiess die App File Renamer. Einstellungsordner, Verlauf und Upda
 | Bereich | Woher die Namen kommen |
 | --- | --- |
 | Filme | Titel und Jahr von TMDb (eigener, kostenloser Schlüssel nötig) |
-| Serien | Staffel, Folge und Folgentitel von TVmaze (ohne Schlüssel) oder TMDb |
+| Serien | Staffel, Folge und Folgentitel von TVmaze (ohne Schlüssel), TMDb oder TheTVDB (Schlüssel und Abo) |
 | Musik | Tags in MP3, FLAC, M4A, OGG, Opus, WAV und weiteren; ohne Tags am Klang (AcoustID) |
 | Fotos | Aufnahmedatum und Kamera aus den EXIF-Daten, sonst das Dateidatum |
 | Alle Dateien | Regeln: Text ersetzen (auch mit regulären Ausdrücken), Schreibweise, einfügen, entfernen, nummerieren |
@@ -158,6 +158,24 @@ renovo config set tmdb-key DEIN_SCHLUESSEL
 ## TMDb-Schlüssel
 
 Für Filme braucht Renovo deinen eigenen Schlüssel: Konto auf themoviedb.org anlegen, dann Einstellungen, API. Der Schlüssel wird nur lokal in den Einstellungen gespeichert. Dieses Produkt nutzt die TMDb-API, ist aber nicht von TMDb unterstützt oder zertifiziert.
+
+## TheTVDB
+
+Serien können auch von TheTVDB kommen. Dafür braucht es einen API-Schlüssel (thetvdb.com, Dashboard, API Keys) und bei den meisten Schlüsseln die PIN eines kostenpflichtigen Abos. Beides in den Einstellungen eintragen und TheTVDB als Quelle für Serien wählen, oder auf der Kommandozeile:
+
+```bash
+renovo config set tvdb-key DEIN_SCHLUESSEL
+```
+
+```bash
+renovo config set tvdb-pin DEINE_PIN
+```
+
+```bash
+renovo config set series-source tvdb
+```
+
+Metadaten von [TheTVDB](https://thetvdb.com). Ergänze dort gern fehlende Angaben oder schliesse ein Abo ab.
 
 ## Portable Version
 

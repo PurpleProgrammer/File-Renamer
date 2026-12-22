@@ -7,7 +7,7 @@ use file_renamer_core::checksum::{self, Algo, Verdict};
 use file_renamer_core::engine::{self, Group, Item, Mode, Request, Status};
 use file_renamer_core::episodes::{self, ListFormat};
 use file_renamer_core::history::{self, Action, OnConflict};
-use file_renamer_core::provider::{Lookup, Source, UreqHttp};
+use file_renamer_core::provider::{CachedHttp, Lookup, Source, UreqHttp};
 use file_renamer_core::rules::{CaseMode, Position, Rule};
 use file_renamer_core::settings;
 use file_renamer_core::subtitles::{self, Session, UreqNet};
@@ -261,6 +261,32 @@ enum ModeArg {
 enum SourceArg {
     Tmdb,
     Tvmaze,
+    Tvdb,
+}
+
+impl From<SourceArg> for Source {
+    fn from(arg: SourceArg) -> Self {
+        match arg {
+            SourceArg::Tmdb => Source::Tmdb,
+            SourceArg::Tvmaze => Source::Tvmaze,
+            SourceArg::Tvdb => Source::Tvdb,
+        }
+    }
+}
+
+/// The key for a source and the PIN for TheTVDB: from the environment, then
+/// from the settings.
+fn access(source: Source, saved: &settings::Settings) -> (Option<String>, Option<String>) {
+    let given = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let key = match source {
+        Source::Tmdb => given("TMDB_API_KEY"),
+        Source::Tvdb => given("TVDB_API_KEY"),
+        Source::Tvmaze => None,
+    };
+    (
+        key.or_else(|| saved.source_key(source)),
+        given("TVDB_PIN").or_else(|| saved.subscriber_pin()),
+    )
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -703,11 +729,11 @@ fn rename(args: RenameArgs) -> Result<ExitCode, String> {
         return Err("No matching files found.".into());
     }
     let source = match args.source {
-        Some(SourceArg::Tmdb) => Source::Tmdb,
-        Some(SourceArg::Tvmaze) => Source::Tvmaze,
+        Some(arg) => arg.into(),
         None if mode == Mode::Series => saved.series_source,
         None => Source::Tmdb,
     };
+    let (api_key, tvdb_pin) = access(source, &saved);
     let request = Request {
         mode,
         files,
@@ -718,10 +744,8 @@ fn rename(args: RenameArgs) -> Result<ExitCode, String> {
         output: args.output.map(|o| absolute(&[o]).remove(0)),
         source,
         language: args.lang.unwrap_or(saved.language),
-        api_key: std::env::var("TMDB_API_KEY")
-            .ok()
-            .or(Some(saved.tmdb_key))
-            .filter(|k| !k.is_empty()),
+        api_key,
+        tvdb_pin,
         query: args.query,
         id: args.id,
         picks: Default::default(),
@@ -729,7 +753,8 @@ fn rename(args: RenameArgs) -> Result<ExitCode, String> {
         episodes: Default::default(),
         acoustid_key: Some(saved.acoustid_key).filter(|k| !k.is_empty()),
     };
-    let plan = engine::plan(&request, &UreqHttp::default()).map_err(|e| e.to_string())?;
+    let plan =
+        engine::plan(&request, &CachedHttp::new(UreqHttp::default())).map_err(|e| e.to_string())?;
     let items = plan.items;
 
     if args.json {
@@ -824,6 +849,13 @@ fn explain(detail: &str) -> String {
             "TMDb key missing. Set it with: renovo config set tmdb-key <KEY>".into()
         }
         "api_key_rejected" => "TMDb rejected the key".into(),
+        "missing_tvdb_key" => {
+            "TheTVDB key missing. Set it with: renovo config set tvdb-key <KEY>".into()
+        }
+        "tvdb_key_rejected" => {
+            "TheTVDB rejected the key or the PIN. Set the PIN with: renovo config set tvdb-pin <PIN>"
+                .into()
+        }
         "offline" => "the online source could not be reached".into(),
         "rate_limited" => "the online source asks to slow down; try again in a minute".into(),
         "no_match" => "no match found; try --query".into(),
@@ -1071,15 +1103,17 @@ fn fetch_subtitles(args: SubtitlesArgs) -> Result<ExitCode, String> {
 fn episode_list(args: EpisodesArgs) -> Result<ExitCode, String> {
     let saved = settings::load();
     let source = match args.source {
-        Some(SourceArg::Tmdb) => Source::Tmdb,
-        Some(SourceArg::Tvmaze) => Source::Tvmaze,
+        Some(arg) => arg.into(),
         None => saved.series_source,
     };
-    let http = UreqHttp::default();
+    let (api_key, tvdb_pin) = access(source, &saved);
+    // Keeps the token of TheTVDB from one request to the next.
+    let http = CachedHttp::new(UreqHttp::default());
     let lookup = Lookup {
         http: &http,
         source,
-        api_key: Some(saved.tmdb_key.clone()).filter(|key| !key.is_empty()),
+        api_key,
+        tvdb_pin,
         language: args.lang.unwrap_or(saved.language),
     };
     let found = lookup
@@ -1738,8 +1772,10 @@ fn config(cmd: ConfigCommand) -> Result<ExitCode, String> {
                     "set"
                 }
             );
-            println!("language:      {}", s.language);
             let state = |text: &str| if text.is_empty() { "not set" } else { "set" };
+            println!("tvdb-key:      {}", state(&s.tvdb_key));
+            println!("tvdb-pin:      {}", state(&s.tvdb_pin));
+            println!("language:      {}", s.language);
             println!("acoustid-key:           {}", state(&s.acoustid_key));
             println!("opensubtitles-key:      {}", state(&s.opensubtitles_key));
             println!("opensubtitles-user:     {}", state(&s.opensubtitles_user));
@@ -1761,6 +1797,8 @@ fn config(cmd: ConfigCommand) -> Result<ExitCode, String> {
         ConfigCommand::Set { key, value } => {
             match key.as_str() {
                 "tmdb-key" => s.tmdb_key = value.trim().to_string(),
+                "tvdb-key" => s.tvdb_key = value.trim().to_string(),
+                "tvdb-pin" => s.tvdb_pin = value.trim().to_string(),
                 "language" => s.language = value.trim().to_string(),
                 "acoustid-key" => s.acoustid_key = value.trim().to_string(),
                 "opensubtitles-key" => s.opensubtitles_key = value.trim().to_string(),
@@ -1774,10 +1812,11 @@ fn config(cmd: ConfigCommand) -> Result<ExitCode, String> {
                     s.series_source = match value.to_lowercase().as_str() {
                         "tmdb" => Source::Tmdb,
                         "tvmaze" => Source::Tvmaze,
-                        _ => return Err("series-source is tmdb or tvmaze.".into()),
+                        "tvdb" => Source::Tvdb,
+                        _ => return Err("series-source is tmdb, tvmaze or tvdb.".into()),
                     }
                 }
-                _ => return Err("Known keys: tmdb-key, language, series-source, acoustid-key, opensubtitles-key, opensubtitles-user, opensubtitles-password, subtitle-languages, mkvtoolnix-path.".into()),
+                _ => return Err("Known keys: tmdb-key, tvdb-key, tvdb-pin, language, series-source, acoustid-key, opensubtitles-key, opensubtitles-user, opensubtitles-password, subtitle-languages, mkvtoolnix-path.".into()),
             }
             settings::save(&s).map_err(|e| e.to_string())?;
             println!("Saved.");

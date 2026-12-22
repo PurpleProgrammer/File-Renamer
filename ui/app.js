@@ -171,6 +171,7 @@ function bind() {
       state.settings.series_source = $('source').value;
       saveSettings(true);
     }
+    renderCredit();
     // Ids belong to one source.
     if (state.picks[state.view]) state.picks[state.view] = {};
     state.chooser = null;
@@ -357,6 +358,8 @@ function bind() {
     event.preventDefault();
     Object.assign(state.settings, {
       tmdb_key: $('set-key').value.trim(),
+      tvdb_key: $('set-tvdb-key').value.trim(),
+      tvdb_pin: $('set-tvdb-pin').value.trim(),
       acoustid_key: $('set-acoustid').value.trim(),
       opensubtitles_key: $('set-os-key').value.trim(),
       opensubtitles_user: $('set-os-user').value.trim(),
@@ -385,6 +388,11 @@ async function saveSettings(quiet) {
   }
 }
 
+// TheTVDB asks to be named, with a link, wherever its data is shown.
+function renderCredit() {
+  $('tvdb-credit').hidden = $('source').value !== 'tvdb';
+}
+
 // ---------- Views ----------
 
 function show(view) {
@@ -410,6 +418,7 @@ function show(view) {
     $('query').placeholder = t('rename.query_ph');
     $('source').value = view === 'movie' ? 'tmdb' : state.settings.series_source;
     $('source').disabled = view === 'movie';
+    renderCredit();
     $('rules-panel').hidden = view !== 'general';
     $('empty-hint').textContent = t(`empty.${view}`);
     renderChips();
@@ -420,6 +429,8 @@ function show(view) {
     renderHistory();
   } else if (view === 'settings') {
     $('set-key').value = state.settings.tmdb_key || '';
+    $('set-tvdb-key').value = state.settings.tvdb_key || '';
+    $('set-tvdb-pin').value = state.settings.tvdb_pin || '';
     $('set-acoustid').value = state.settings.acoustid_key || '';
     $('set-os-key').value = state.settings.opensubtitles_key || '';
     $('set-os-user').value = state.settings.opensubtitles_user || '';
@@ -1496,7 +1507,7 @@ function renderWatches() {
       line.textContent = t('watch.soon');
     } else if (pass.error && pass.error !== 'offline') {
       line.classList.add('bad');
-      const known = ['folder_missing', 'missing_api_key', 'api_key_rejected', 'rate_limited'].includes(pass.error);
+      const known = ['folder_missing', 'missing_api_key', 'api_key_rejected', 'missing_tvdb_key', 'tvdb_key_rejected', 'rate_limited'].includes(pass.error);
       line.textContent = known ? t(`watch.error.${pass.error}`) : pass.error;
     } else if (pass.waiting.length) {
       line.classList.add('attention');

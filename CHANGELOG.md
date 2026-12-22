@@ -5,6 +5,11 @@ full notes, with a German translation, are on the
 [release pages](https://github.com/PurpleProgrammer/Renovo/releases).
 Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### New
+- **Series from TheTVDB** as a third source beside TVmaze and TMDb, with series and episode titles in your language. Needs a key and, for most keys, the PIN of a subscription at TheTVDB (`config set tvdb-key`, `tvdb-pin`, `--source tvdb`).
+
 ## 1.0.1 – 2026-12-22
 
 ### Fixed

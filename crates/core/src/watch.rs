@@ -298,18 +298,20 @@ impl Watcher {
             .ok()
             .and_then(|v| v.as_str().map(String::from))
             .unwrap_or_default();
+        let source = match watch.mode {
+            Mode::Series => settings.series_source,
+            _ => Source::Tmdb,
+        };
         let request = Request {
             mode: watch.mode,
             files: ready.clone(),
             template: settings.templates.get(&key).cloned(),
             rules: Vec::new(),
             output: watch.output.clone(),
-            source: match watch.mode {
-                Mode::Series => settings.series_source,
-                _ => Source::Tmdb,
-            },
+            source,
             language: settings.language.clone(),
-            api_key: Some(settings.tmdb_key.clone()).filter(|k| !k.is_empty()),
+            api_key: settings.source_key(source),
+            tvdb_pin: settings.subscriber_pin(),
             query: None,
             id: None,
             picks: HashMap::new(),
@@ -341,7 +343,12 @@ impl Watcher {
             let passing = code.starts_with("http_")
                 || matches!(
                     code,
-                    "offline" | "rate_limited" | "missing_api_key" | "api_key_rejected"
+                    "offline"
+                        | "rate_limited"
+                        | "missing_api_key"
+                        | "api_key_rejected"
+                        | "missing_tvdb_key"
+                        | "tvdb_key_rejected"
                 );
             if let Some(to) = renamed.get(&item.source) {
                 self.settle(to, DONE);

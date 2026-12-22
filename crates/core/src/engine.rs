@@ -65,6 +65,9 @@ pub struct Request {
     pub language: String,
     #[serde(default)]
     pub api_key: Option<String>,
+    /// The PIN of a subscription at TheTVDB.
+    #[serde(default)]
+    pub tvdb_pin: Option<String>,
     /// Overrides the title read from the file names (movies and series).
     #[serde(default)]
     pub query: Option<String>,
@@ -204,6 +207,8 @@ fn known_as_well(source: Source, other: u64, best: u64) -> bool {
     match source {
         Source::Tmdb => other * RIVAL_VOTES >= best,
         Source::Tvmaze => other + RIVAL_WEIGHT >= best,
+        // Its search does not say how well known a series is.
+        Source::Tvdb => true,
     }
 }
 
@@ -582,6 +587,7 @@ pub fn episode_list(
     source: Source,
     language: &str,
     api_key: Option<String>,
+    tvdb_pin: Option<String>,
     series: u64,
     http: &dyn Http,
 ) -> Result<Vec<Episode>, Error> {
@@ -589,6 +595,7 @@ pub fn episode_list(
         http,
         source,
         api_key,
+        tvdb_pin,
         language: language.to_string(),
     };
     let mut episodes = lookup.all_episodes(series)?;
@@ -687,6 +694,7 @@ fn lookup<'a>(req: &Request, http: &'a dyn Http) -> Lookup<'a> {
         http,
         source: req.source,
         api_key: req.api_key.clone(),
+        tvdb_pin: req.tvdb_pin.clone(),
         language: req.language.clone(),
     }
 }
@@ -1249,6 +1257,7 @@ mod tests {
             source: Source::Tmdb,
             language: "de".into(),
             api_key: Some("key".into()),
+            tvdb_pin: None,
             query: None,
             id: None,
             picks: HashMap::new(),
@@ -1377,7 +1386,7 @@ mod tests {
             .collect();
         assert_eq!(missing, vec![(1, 2)]);
 
-        let all = episode_list(Source::Tvmaze, "de", None, 7, &dark()).unwrap();
+        let all = episode_list(Source::Tvmaze, "de", None, None, 7, &dark()).unwrap();
         assert_eq!(all.len(), 7);
         assert_eq!((all[0].season, all[0].number), (0, 1));
     }

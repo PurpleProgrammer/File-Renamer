@@ -41,6 +41,7 @@ fn apply_and_undo_roundtrip() {
         source: Source::Tmdb,
         language: "en".into(),
         api_key: None,
+        tvdb_pin: None,
         query: None,
         id: None,
         picks: Default::default(),

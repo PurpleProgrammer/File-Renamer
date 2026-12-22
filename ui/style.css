@@ -314,6 +314,8 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .form .field label { font-size: 13.5px; color: var(--ink); }
 .form .field > .check { font-size: 14px; color: var(--ink); }
 .help { font-size: 13px; color: var(--slate); }
+.help .link { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
+.help .link:hover { color: var(--ink); }
 .form-foot { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding-bottom: 8px; }
 .form-foot .note { padding: 0 12px; font-size: 12.5px; overflow-wrap: anywhere; }
 

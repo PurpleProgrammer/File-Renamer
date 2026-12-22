@@ -15,7 +15,7 @@ Up to version 0.8 the app was called File Renamer. Settings folder, history and 
 | Area | Where the names come from |
 | --- | --- |
 | Movies | Title and year from TMDb (needs your own free key) |
-| Series | Season, episode and episode title from TVmaze (no key) or TMDb |
+| Series | Season, episode and episode title from TVmaze (no key), TMDb or TheTVDB (key and subscription) |
 | Music | Tags in MP3, FLAC, M4A, OGG, Opus, WAV and more; without tags by their sound (AcoustID) |
 | Photos | Date taken and camera from the EXIF data, otherwise the file date |
 | All files | Rules: replace text (also with regular expressions), change case, insert, remove, number |
@@ -158,6 +158,24 @@ renovo config set tmdb-key YOUR_KEY
 ## TMDb key
 
 For movies Renovo needs your own key: create an account at themoviedb.org, then Settings, API. The key is stored only locally in the settings. This product uses the TMDb API but is not endorsed or certified by TMDb.
+
+## TheTVDB
+
+Series can also come from TheTVDB. That needs an API key (thetvdb.com, Dashboard, API Keys) and, for most keys, the PIN of a paid subscription there. Enter both in the settings and choose TheTVDB as the source for series, or on the command line:
+
+```bash
+renovo config set tvdb-key YOUR_KEY
+```
+
+```bash
+renovo config set tvdb-pin YOUR_PIN
+```
+
+```bash
+renovo config set series-source tvdb
+```
+
+Metadata provided by [TheTVDB](https://thetvdb.com). Please consider adding missing information or subscribing.
 
 ## Portable version
 

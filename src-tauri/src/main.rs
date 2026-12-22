@@ -43,11 +43,12 @@ async fn expand(paths: Vec<PathBuf>, recursive: bool, mode: Mode) -> Result<Vec<
 async fn preview(mut request: Request, http: State<'_, Http>) -> Result<Plan, String> {
     let http = http.inner().clone();
     blocking(move || {
+        let saved = settings::load();
         if request.api_key.as_deref().is_none_or(str::is_empty) {
-            let key = settings::load().tmdb_key;
-            request.api_key = (!key.is_empty()).then_some(key);
+            request.api_key = saved.source_key(request.source);
+            request.tvdb_pin = saved.subscriber_pin();
         }
-        let key = settings::load().acoustid_key;
+        let key = saved.acoustid_key;
         request.acoustid_key = (!key.is_empty()).then_some(key);
         engine::plan(&request, http.as_ref()).map_err(|e| e.to_string())
     })
@@ -64,8 +65,10 @@ async fn episodes(
 ) -> Result<Vec<Episode>, String> {
     let http = http.inner().clone();
     blocking(move || {
-        let key = Some(settings::load().tmdb_key).filter(|key| !key.is_empty());
-        engine::episode_list(source, &language, key, id, http.as_ref()).map_err(|e| e.to_string())
+        let saved = settings::load();
+        let (key, pin) = (saved.source_key(source), saved.subscriber_pin());
+        engine::episode_list(source, &language, key, pin, id, http.as_ref())
+            .map_err(|e| e.to_string())
     })
     .await?
 }
@@ -637,6 +640,8 @@ fn ui_error(line: String) {
 fn open_link(name: String) -> Result<(), String> {
     let url = match name.as_str() {
         "tmdb" => "https://www.themoviedb.org/settings/api",
+        "tvdb" => "https://thetvdb.com",
+        "tvdb_key" => "https://www.thetvdb.com/dashboard/account/apikey",
         "acoustid" => "https://acoustid.org/new-application",
         "opensubtitles" => "https://www.opensubtitles.com/en/consumers",
         "mkvtoolnix" => "https://mkvtoolnix.download/downloads.html",
