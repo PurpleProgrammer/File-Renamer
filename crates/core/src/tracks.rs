@@ -509,7 +509,11 @@ fn write(
             None => path.to_path_buf(),
             // The original stays as it is; the copy is changed.
             Some(target) => {
-                std::fs::copy(path, target).map_err(|e| e.to_string())?;
+                if let Err(e) = std::fs::copy(path, target) {
+                    // No half-written copy stays behind, e.g. on a full drive.
+                    let _ = std::fs::remove_file(target);
+                    return Err(e.to_string());
+                }
                 if edits.is_empty() {
                     return Ok(unchanged(target.clone()));
                 }
