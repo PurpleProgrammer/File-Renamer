@@ -5,6 +5,16 @@ full notes, with a German translation, are on the
 [release pages](https://github.com/PurpleProgrammer/Renovo/releases).
 Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### New
+- **Light, dark or like the system**: choose under Settings → Appearance. The change applies at once and keeps the list, the input and the scroll position.
+
+### Changed
+- **New look**: neutral black, white and grey, set in IBM Plex Sans. Orange still marks exactly what changes in a name, now readable on light surfaces too.
+- Unsure matches, conflicts and files without a match carry a sign and a bar at the edge, so they can be told apart without colour.
+- The layout keeps working with enlarged text.
+
 ## 1.0.0 – 2026-12-20
 
 ### New

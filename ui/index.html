@@ -6,6 +6,8 @@
   <title>Renovo</title>
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="style.css">
+  <!-- Before the first paint, so the wrong mode never flashes up. -->
+  <script type="module" src="appearance.mjs" blocking="render"></script>
 </head>
 <body>
   <div class="app">
@@ -308,6 +310,18 @@
                 <option value="es">Español</option>
               </select>
               <p class="help" data-i18n="settings.lang_help"></p>
+            </div>
+          </fieldset>
+          <fieldset class="set-group">
+            <legend data-i18n="settings.group_appearance"></legend>
+            <div class="field">
+              <label for="set-mode" data-i18n="settings.mode"></label>
+              <select id="set-mode" aria-describedby="set-mode-help">
+                <option value="system" data-i18n="settings.mode_system"></option>
+                <option value="light" data-i18n="settings.mode_light"></option>
+                <option value="dark" data-i18n="settings.mode_dark"></option>
+              </select>
+              <p class="help" id="set-mode-help" data-i18n="settings.mode_help"></p>
             </div>
           </fieldset>
           <fieldset class="set-group">

@@ -220,4 +220,4 @@ Renovo is released under the [MIT License](LICENSE). The fonts in `ui/fonts` kee
 
 ## Origin
 
-Renovo is an independent new development. Its range of functions follows common renaming tools; code, graphics and texts of other programs are not included. Fonts: Instrument Sans and IBM Plex Mono (SIL Open Font License, see `ui/fonts`). RAR archives are read with the UnRAR source by Alexander Roshal, which may be used to unpack RAR archives but not to build a RAR compatible archiver.
+Renovo is an independent new development. Its range of functions follows common renaming tools; code, graphics and texts of other programs are not included. Fonts: IBM Plex Sans and IBM Plex Mono (SIL Open Font License, see `ui/fonts`). RAR archives are read with the UnRAR source by Alexander Roshal, which may be used to unpack RAR archives but not to build a RAR compatible archiver.
