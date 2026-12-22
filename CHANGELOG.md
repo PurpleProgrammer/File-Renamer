@@ -5,6 +5,11 @@ full notes, with a German translation, are on the
 [release pages](https://github.com/PurpleProgrammer/Renovo/releases).
 Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- **Names with underscores are recognised.** Season, episode and year are now found when an underscore follows or precedes them, as in `Doctor Who 2005 s01e02_t05.mkv` or `Doctor_Who_s01e02_Title.mkv`.
+
 ## 1.0.0 – 2026-12-20
 
 ### New
