@@ -66,3 +66,9 @@ test('every variable and file the style sheet asks for exists', () => {
   const files = [...css.matchAll(/url\("(?!data:)([^"]+)"\)/g)].map((m) => m[1]);
   assert.deepEqual(files.filter((file) => !existsSync(new URL(`../${file}`, import.meta.url))), []);
 });
+
+test('changed words take the selection value wherever the list has that surface', () => {
+  const css = read('style.css');
+  const rule = css.match(/([^{}]+)\{ color: var\(--ch-app-changed-text-selected\); \}/)[1];
+  for (const surface of ['.table-wrap.over', 'tr:hover', '.row-unsure']) assert.ok(rule.includes(`${surface} .name mark`), surface);
+});

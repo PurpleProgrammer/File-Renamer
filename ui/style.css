@@ -214,7 +214,7 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .name .dir { color: var(--slate); }
 /* What the rename adds to a name: orange, nothing else is. */
 .name mark { background: none; color: var(--ch-app-changed-text-normal); font-weight: 500; }
-.names tbody tr:hover .name mark, .row-unsure .name mark { color: var(--ch-app-changed-text-selected); }
+.table-wrap.over .name mark, .names tbody tr:hover .name mark, .row-unsure .name mark { color: var(--ch-app-changed-text-selected); }
 .sub { font-size: 0.75rem; color: var(--slate); margin-top: 2px; }
 /* A sign in the text colour, before the word that says the same. */
 :is(.row-ok .name.new, .row-conflict .sub, .row-no_match .reason, .row-unsure .match-toggle, .welcome-demo .new, .welcome-status, .verdict-ok, .verdict-mismatch, .verdict-missing, .trk-missing, .summary .warn, .watch-state.attention, .watch-state.bad, .toast.error #toast-text)::before {
@@ -457,7 +457,7 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
   .trk-item { grid-template-columns: 40px 52px minmax(110px, 1fr) 64px minmax(90px, 1.2fr) 204px; gap: 8px; }
   .rail { padding: 18px 8px 10px; }
   .brand { gap: 10px; padding: 0 6px; }
-  .brand img { width: 40px; min-height: var(--rv-target); }
+  .brand img { width: 40px; height: 40px; }
   .brand-name { font-size: 1.25rem; }
   .brand-claim { margin: 8px 6px 14px; }
   .rail-item { gap: 10px; padding: 8px 10px; font-size: 0.875rem; }
@@ -548,6 +548,7 @@ dialog.sheet h2 { margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacin
 
 /* Fingers need larger targets than a mouse; Chroma raises --ch-target to 48 px. */
 @media (pointer: coarse) {
+  .rail-item, .watch-row select, .trk-preset-bar select, .trk-others select, .trk-preset-name input,
   .btn.small, .x, .chip, .rule input, .rule select, .trk-item input[type="text"], .trk-rule input[type="text"], .trk-mode, .chooser select, .chooser-search input[type="text"] { min-height: var(--rv-target); }
   .x { min-width: var(--rv-target); }
 }
