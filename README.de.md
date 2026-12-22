@@ -6,7 +6,7 @@
 
 Benennt Filme, Serien, Musik, Fotos und beliebige andere Dateien um. Zuerst zeigt Renovo, wie jede Datei heissen würde; geändert wird erst nach deiner Bestätigung, und jede Umbenennung lässt sich zurücknehmen.
 
-Version 1.0, geschrieben in Rust. Desktop-App (Tauri) für Windows, macOS und Linux, dazu das Kommandozeilenwerkzeug `renovo`. Oberfläche auf Deutsch und Englisch. Projektseite: [purpleprogrammer.github.io/Renovo](https://purpleprogrammer.github.io/Renovo/). Alle Änderungen: [CHANGELOG.md](CHANGELOG.md).
+Version 1.0, geschrieben in Rust. Desktop-App (Tauri) für Windows, macOS und Linux, dazu das Kommandozeilenwerkzeug `renovo`. Oberfläche auf Deutsch und Englisch. Alle Änderungen: [CHANGELOG.md](CHANGELOG.md).
 
 Bis Version 0.8 hiess die App File Renamer. Einstellungsordner, Verlauf und Update-Quelle bleiben gleich, und eine installierte Kopie aktualisiert sich selbst. Das Kommandozeilenwerkzeug hiess `file-renamer`; dieser Name funktioniert vorerst weiter und verweist auf `renovo`.
 
