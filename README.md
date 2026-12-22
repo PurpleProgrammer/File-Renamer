@@ -6,11 +6,11 @@
 
 Renames movies, series, music, photos and any other files. Renovo first shows what each file would be called; nothing changes until you confirm, and every rename can be taken back.
 
-Version 1.0, written in Rust. Desktop app (Tauri) for Windows, macOS and Linux, plus the command line tool `renovo`. Interface in English and German. All changes: [CHANGELOG.md](CHANGELOG.md).
+Version 1.1, written in Rust. Desktop app (Tauri) for Windows, macOS and Linux, plus the command line tool `renovo`. Interface in English and German. All changes: [CHANGELOG.md](CHANGELOG.md).
 
 Up to version 0.8 the app was called File Renamer. Settings folder, history and update source stay the same, and an installed copy updates itself. The command line tool was called `file-renamer`; that name still works for now and points to `renovo`.
 
-## What version 1.0 does
+## What version 1.1 does
 
 | Area | Where the names come from |
 | --- | --- |
@@ -45,6 +45,7 @@ In all areas:
 - Episode lists: the whole list of a series, or the episodes missing from your files, can be saved as CSV, JSON, Markdown or text (in the terminal: `renovo episodes`).
 - Unpack archives: the view “Unpack” (`renovo extract` in the terminal) unpacks ZIP, 7z and RAR, also RAR in several volumes and archives with a password. Existing files are never overwritten; if you like, the unpacked archive goes to the recycle bin. Watched folders can unpack what arrives and then rename it.
 - Audio and subtitle tracks: the view “Tracks” (`renovo tracks` in the terminal) reorders the tracks of many MKV files at once, removes tracks and sets default, forced, language and name. You arrange the first file; all files with the same tracks follow, others are left alone. Or you save a preset with rules by language (“German first, then English; German subtitles forced”) and apply it to whole seasons, even when single episodes hold other tracks. When only marks, language or name change, the files are adjusted in place. When the order changes, each file is written anew and the original goes to the recycle bin (or stays, when a target folder is chosen). Needs [MKVToolNix](https://mkvtoolnix.download/); it is found by itself, otherwise enter its folder in the settings.
+- Light, dark or like the system: choose under Settings → Appearance; the change applies at once
 - Placeholders explain themselves: rest the pointer on a placeholder under the name template and it says what it stands for
 - Updates in the settings: “Check for updates” asks the release page; one click downloads the new version, checks its signature and starts again. Beta versions on request (see [Updates](#updates))
 - If a run breaks off, what was already renamed stays in the history and can be undone

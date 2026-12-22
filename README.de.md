@@ -6,11 +6,11 @@
 
 Benennt Filme, Serien, Musik, Fotos und beliebige andere Dateien um. Zuerst zeigt Renovo, wie jede Datei heissen würde; geändert wird erst nach deiner Bestätigung, und jede Umbenennung lässt sich zurücknehmen.
 
-Version 1.0, geschrieben in Rust. Desktop-App (Tauri) für Windows, macOS und Linux, dazu das Kommandozeilenwerkzeug `renovo`. Oberfläche auf Deutsch und Englisch. Alle Änderungen: [CHANGELOG.md](CHANGELOG.md).
+Version 1.1, geschrieben in Rust. Desktop-App (Tauri) für Windows, macOS und Linux, dazu das Kommandozeilenwerkzeug `renovo`. Oberfläche auf Deutsch und Englisch. Alle Änderungen: [CHANGELOG.md](CHANGELOG.md).
 
 Bis Version 0.8 hiess die App File Renamer. Einstellungsordner, Verlauf und Update-Quelle bleiben gleich, und eine installierte Kopie aktualisiert sich selbst. Das Kommandozeilenwerkzeug hiess `file-renamer`; dieser Name funktioniert vorerst weiter und verweist auf `renovo`.
 
-## Was Version 1.0 kann
+## Was Version 1.1 kann
 
 | Bereich | Woher die Namen kommen |
 | --- | --- |
@@ -45,6 +45,7 @@ Dazu in allen Bereichen:
 - Episodenlisten: Die ganze Liste einer Serie oder die Folgen, die in deinen Dateien fehlen, lassen sich als CSV, JSON, Markdown oder Text speichern (im Terminal: `renovo episodes`).
 - Archive entpacken: Die Ansicht «Entpacken» (im Terminal `renovo extract`) entpackt ZIP, 7z und RAR, auch RAR in mehreren Teilen und Archive mit Passwort. Vorhandene Dateien werden nie überschrieben; auf Wunsch kommt das entpackte Archiv in den Papierkorb. Überwachte Ordner können Ankommendes entpacken und danach umbenennen.
 - Ton- und Untertitelspuren: Die Ansicht «Spuren» (im Terminal `renovo tracks`) ordnet die Spuren vieler MKV-Dateien auf einmal um, entfernt Spuren und setzt Standard, Erzwungen, Sprache und Name. Du richtest die erste Datei ein; alle Dateien mit denselben Spuren folgen, andere bleiben unberührt. Oder du speicherst eine Vorlage mit Regeln nach Sprache («Deutsch zuerst, dann Englisch; deutsche Untertitel erzwungen») und wendest sie auf ganze Staffeln an, auch wenn einzelne Folgen andere Spuren haben. Ändern sich nur Markierungen, Sprache oder Name, werden die Dateien an Ort und Stelle angepasst. Ändert sich die Reihenfolge, wird jede Datei neu geschrieben und das Original kommt in den Papierkorb (oder bleibt, wenn ein Zielordner gewählt ist). Nötig ist [MKVToolNix](https://mkvtoolnix.download/); es wird von selbst gefunden, sonst seinen Ordner in den Einstellungen eintragen.
+- Hell, Dunkel oder wie das System: wählbar unter Einstellungen → Darstellung, der Wechsel gilt sofort
 - Platzhalter erklären sich: Fährst du mit der Maus über einen Platzhalter unter der Namensvorlage, steht dort, wofür er steht
 - Updates in den Einstellungen: «Nach Updates suchen» fragt die Release-Seite ab; ein Klick lädt die neue Version, prüft ihre Signatur und startet neu. Auf Wunsch auch Beta-Versionen (siehe [Updates](#updates))
 - Bricht ein Durchgang ab, bleibt das bereits Umbenannte im Verlauf und lässt sich rückgängig machen
