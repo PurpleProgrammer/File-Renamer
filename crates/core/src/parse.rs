@@ -50,6 +50,12 @@ static AIR_DATE: LazyLock<Regex> = LazyLock::new(|| {
 static BARE_NUMBER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\s-\s(\d{1,4})(?:v\d)?(?:\s|-|$)").unwrap());
 
+/// Drops bracketed parts and turns underscores into spaces. `\b` counts an
+/// underscore as a letter, so "s01e02_t05" would hide the episode.
+fn without_brackets(stem: &str) -> String {
+    BRACKETS.replace_all(stem, " ").replace('_', " ")
+}
+
 /// Parses the stem of a series file. Beyond [`parse_name`] it understands names
 /// without season and episode marker: a day of broadcast, or a bare number after
 /// a dash. Films must not be read this way: "Rocky - 4" is a title.
@@ -58,7 +64,7 @@ pub fn parse_series_name(stem: &str) -> ParsedName {
     if parsed.episode.is_some() {
         return parsed;
     }
-    let cleaned = BRACKETS.replace_all(stem, " ").to_string();
+    let cleaned = without_brackets(stem);
     if let Some(c) = AIR_DATE.captures(&cleaned) {
         parsed.airdate = Some(format!("{}-{}-{}", &c[1], &c[2], &c[3]));
         parsed.title = tidy_title(&cleaned[..c.get(0).unwrap().start()]);
@@ -80,7 +86,7 @@ pub fn parse_series_name(stem: &str) -> ParsedName {
 
 /// Parses a file stem (name without extension).
 pub fn parse_name(stem: &str) -> ParsedName {
-    let cleaned = BRACKETS.replace_all(stem, " ").to_string();
+    let cleaned = without_brackets(stem);
     let mut parsed = ParsedName::default();
     let mut cut = cleaned.len();
 
@@ -586,6 +592,53 @@ mod tests {
             ("movie", "movie", None, None, None),
             ("Star Wars Episode 4", "Star Wars", None, None, Some(4)),
         ]);
+    }
+
+    #[test]
+    fn underscores_separate_like_spaces() {
+        check(&[
+            (
+                "Doctor Who 2005 s00e02_t02",
+                "Doctor Who",
+                Some(2005),
+                Some(0),
+                Some(2),
+            ),
+            (
+                "Doctor Who 2005 s01e05_t00",
+                "Doctor Who",
+                Some(2005),
+                Some(1),
+                Some(5),
+            ),
+            (
+                "Doctor_Who_2005_s01e02_Title",
+                "Doctor Who",
+                Some(2005),
+                Some(1),
+                Some(2),
+            ),
+            (
+                "Breaking_Bad_2x05_Breakage",
+                "Breaking Bad",
+                None,
+                Some(2),
+                Some(5),
+            ),
+            ("Tatort_Folge_12_t01", "Tatort", None, None, Some(12)),
+            (
+                "The_Matrix_1999_1080p_BluRay",
+                "The Matrix",
+                Some(1999),
+                None,
+                None,
+            ),
+        ]);
+        assert_eq!(parse_name("Friends_S01E01_E02_t03").episode_end, Some(2));
+        let p = parse_series_name("One_Piece_-_1071_t01");
+        assert_eq!((p.title.as_str(), p.number), ("One Piece", Some(1071)));
+        let p = parse_series_name("The_Daily_Show_2024_03_15_Guest");
+        assert_eq!(p.airdate.as_deref(), Some("2024-03-15"));
     }
 
     #[test]
