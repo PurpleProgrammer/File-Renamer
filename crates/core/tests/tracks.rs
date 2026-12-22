@@ -237,3 +237,31 @@ fn track_changes_can_be_taken_back() {
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert_eq!(languages(&tools, &file), ["en", "de", "fr"]);
 }
+
+#[test]
+fn changed_marks_go_to_another_folder_and_the_original_stays() {
+    let Some(tools) = tools() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let file = sample(&tools, dir.path(), "a.mkv");
+    let before = std::fs::read(&file).unwrap();
+    let model = tracks::read(&tools, &file).unwrap();
+    let mut layout: Vec<Wanted> = model.iter().map(Wanted::from_track).collect();
+    layout[0].default = false;
+    layout[1].default = true;
+    let applied = tracks::apply(
+        &tools,
+        &file,
+        &model,
+        &layout,
+        Some(out.path()),
+        false,
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(applied.outcome, Outcome::Edited);
+    assert_eq!(applied.target, out.path().join("a.mkv"));
+    let now = tracks::read(&tools, &applied.target).unwrap();
+    assert!(!now[0].default && now[1].default);
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+}

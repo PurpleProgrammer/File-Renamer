@@ -195,7 +195,6 @@
         <div class="toolbar">
           <button class="btn" id="trk-files" data-i18n="pick.files"></button>
           <button class="btn" id="trk-folder" data-i18n="pick.folder"></button>
-          <button class="btn quiet" id="trk-output" title=""></button>
           <span class="spacer"></span>
           <button class="btn quiet" id="trk-reset" data-i18n="trk.reset" hidden></button>
           <button class="btn quiet" id="trk-clear" data-i18n="pick.clear"></button>
@@ -205,6 +204,12 @@
           <button class="trk-mode" type="button" role="radio" data-mode="hand" data-i18n="trk.mode_hand"></button>
           <button class="trk-mode" type="button" role="radio" data-mode="preset" data-i18n="trk.mode_preset"></button>
           <span class="help" id="trk-mode-help"></span>
+        </div>
+        <div class="trk-modes" id="trk-targets" role="radiogroup" data-i18n-aria="trk.targets">
+          <button class="trk-mode" type="button" role="radio" id="trk-replace" data-i18n="trk.target_replace"></button>
+          <button class="trk-mode" type="button" role="radio" id="trk-elsewhere" data-i18n="trk.target_folder"></button>
+          <button class="btn" type="button" id="trk-output" hidden></button>
+          <span class="help" id="trk-target-help"></span>
         </div>
         <div class="trk-panel trk-presets" id="trk-presets" hidden>
           <div class="trk-preset-bar">

@@ -50,7 +50,7 @@ const state = {
   // until asked, then null or [folder, version]. Mode is hand (arranged on the model) or
   // preset (each file arranged on its own by the rules of the preset at index `preset` among
   // the saved ones); a row then carries the preset's plan for it, or planError.
-  tracks: { rows: [], model: null, layout: [], output: null, busy: false, tools: undefined, mode: 'hand', preset: 0 },
+  tracks: { rows: [], model: null, layout: [], output: null, lastOutput: null, busy: false, tools: undefined, mode: 'hand', preset: 0 },
   // The search for a newer version: what is running, what was found.
   update: { busy: null, found: null, error: null, checked: false },
   // Groups whose list of missing episodes is unfolded.
@@ -230,10 +230,20 @@ function bind() {
   });
   $('trk-files').addEventListener('click', () => pick('files'));
   $('trk-folder').addEventListener('click', () => pick('folder'));
-  $('trk-output').addEventListener('click', async (event) => {
-    state.tracks.output = event.shiftKey ? null : (await dialog.open({ directory: true })) || null;
+  $('trk-replace').addEventListener('click', () => {
+    if (state.tracks.busy) return;
+    state.tracks.output = null;
     renderTracks();
   });
+  // The folder chosen before is taken again; the button beside it chooses another.
+  $('trk-elsewhere').addEventListener('click', () => {
+    const box = state.tracks;
+    if (box.busy || box.output) return;
+    if (!box.lastOutput) return pickTrackOutput();
+    box.output = box.lastOutput;
+    renderTracks();
+  });
+  $('trk-output').addEventListener('click', pickTrackOutput);
   $('trk-clear').addEventListener('click', () => {
     const box = state.tracks;
     if (box.busy) return;
@@ -247,7 +257,7 @@ function bind() {
     renderTracks();
   });
   $('trk-go').addEventListener('click', applyTracks);
-  document.querySelectorAll('.trk-mode').forEach((button) =>
+  document.querySelectorAll('#trk-modes .trk-mode').forEach((button) =>
     button.addEventListener('click', () => {
       if (state.tracks.busy) return;
       state.tracks.mode = button.dataset.mode;
@@ -803,6 +813,16 @@ async function renderToolsHelp() {
     : t('settings.mkvtoolnix_none');
 }
 
+// Asks for the folder the changed files are written to. Cancelling leaves the choice as it was.
+async function pickTrackOutput() {
+  const box = state.tracks;
+  if (box.busy) return;
+  const folder = await dialog.open({ directory: true, defaultPath: box.output || undefined });
+  if (!folder || box.busy) return;
+  box.output = box.lastOutput = folder;
+  renderTracks();
+}
+
 // Reads the tracks of new files one after the other. The first file read becomes the model.
 async function readTracks(rows) {
   if (!(await askTools())) {
@@ -1092,7 +1112,7 @@ async function applyTracks() {
       const result = byPreset
         ? await invoke('tracks_apply_preset', { path: row.path, preset, output: box.output, run })
         : await invoke('tracks_apply', { path: row.path, model: box.model.tracks, layout, output: box.output, run });
-      const outcome = result.outcome;
+      const outcome = box.output && result.outcome === 'unchanged' ? 'copied' : result.outcome;
       run = result.run || run;
       const target = box.output ? `${box.output}/${baseName(row.path)}` : row.path;
       Object.assign(row, { state: 'done', outcome, target, error: null });
@@ -1209,21 +1229,26 @@ function renderTrackList() {
   });
 }
 
+function trackGoText(open) {
+  const key = state.tracks.output ? 'trk.write' : 'trk.go';
+  return open === 0 ? t(`${key}_0`) : open === 1 ? t(`${key}_1`) : t(key, { n: open });
+}
+
 function renderTrackSummary() {
   const box = state.tracks;
   if (box.mode === 'preset') {
     const open = box.rows.filter((row) => arrangeable(row) && row.plan?.changes).length;
     $('trk-go').disabled = box.busy || open === 0;
-    $('trk-go').textContent = open === 0 ? t('trk.go_0') : open === 1 ? t('trk.go_1') : t('trk.go', { n: open });
+    $('trk-go').textContent = trackGoText(open);
     $('trk-reset').hidden = true;
     return;
   }
   const changes = layoutChanges();
-  $('trk-how').textContent = !changes ? t('trk.how_same') : needsRemux() ? t('trk.how_remux') : t('trk.how_edit');
+  $('trk-how').textContent = !changes ? t('trk.how_same') : needsRemux() ? t('trk.how_remux') : t(box.output ? 'trk.how_edit_folder' : 'trk.how_edit');
   $('trk-how').classList.toggle('warn', changes && needsRemux());
   const open = box.rows.filter((row) => row.state === 'ready').length;
   $('trk-go').disabled = box.busy || open === 0 || !changes || !box.layout.some((w) => w.keep);
-  $('trk-go').textContent = open === 0 ? t('trk.go_0') : open === 1 ? t('trk.go_1') : t('trk.go', { n: open });
+  $('trk-go').textContent = trackGoText(open);
   $('trk-reset').hidden = !changes;
   $('trk-reset').disabled = box.busy;
   $('trk-save-preset').disabled = box.busy;
@@ -1236,13 +1261,16 @@ function renderTracks() {
   $('trk-missing').textContent = t('trk.missing');
   $('trk-empty').hidden = rows.length > 0;
   $('trk-table').hidden = rows.length === 0;
-  const button = $('trk-output');
-  button.textContent = output ? t('output.set', { name: baseName(output) }) : t('trk.output_same');
-  button.title = output ? `${output}\n${t('output.reset')}: Shift` : '';
-  button.disabled = busy;
+  $('trk-replace').setAttribute('aria-checked', String(!output));
+  $('trk-elsewhere').setAttribute('aria-checked', String(Boolean(output)));
+  for (const id of ['trk-replace', 'trk-elsewhere', 'trk-output']) $(id).disabled = busy;
+  $('trk-output').hidden = !output;
+  $('trk-output').textContent = output || '';
+  $('trk-output').title = output ? `${output}\n${t('trk.target_change')}` : '';
+  $('trk-target-help').textContent = t(output ? 'trk.target_folder_help' : 'trk.target_replace_help');
   $('trk-clear').disabled = busy;
   const byPreset = box.mode === 'preset';
-  document.querySelectorAll('.trk-mode').forEach((b) => {
+  document.querySelectorAll('#trk-modes .trk-mode').forEach((b) => {
     b.setAttribute('aria-checked', String(b.dataset.mode === box.mode));
     b.disabled = busy;
   });
@@ -1275,7 +1303,7 @@ function renderTracks() {
       } else if (!row.plan) {
         if (currentPreset()) result.append(el('span', 'sub', t('trk.reading')));
       }
-      else if (!row.plan.changes) result.append(el('span', 'sub', t('trk.plan_same')));
+      else if (!row.plan.changes) result.append(el('span', 'sub', t(output ? 'trk.plan_same_folder' : 'trk.plan_same')));
       else {
         const dropped = row.plan.layout.filter((w) => !w.keep).length;
         const lines = planLines(row);

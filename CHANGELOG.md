@@ -5,6 +5,15 @@ full notes, with a German translation, are on the
 [release pages](https://github.com/PurpleProgrammer/Renovo/releases).
 Versions follow [semantic versioning](https://semver.org/).
 
+## 1.1.0 – 2026-12-22
+
+### Changed
+- **“Tracks” shows where the files go.** “Replace originals” or “To another folder” is now a visible choice, with the full path of the folder. Before, the target folder was hidden behind a line of text that did not look like a button.
+
+### Fixed
+- Cancelling the folder dialog in “Tracks” keeps the target folder instead of going back to replacing the originals.
+- A copy that fails halfway, for example on a full drive, no longer stays in the target folder.
+
 ## 1.0.1 – 2026-12-22
 
 ### Fixed

@@ -370,7 +370,7 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .trk-mode:hover { color: var(--ink); }
 .trk-mode[aria-checked="true"] { color: var(--rv-accent); background: var(--rv-selected); border-color: var(--rv-accent); font-weight: 600; }
 .trk-mode:disabled { cursor: default; }
-#trk-mode-help { margin-left: 14px; }
+#trk-mode-help, #trk-target-help { margin-left: 14px; }
 .trk-preset-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .trk-preset-bar .spacer { flex: 1; }
 .trk-preset-bar select { height: 34px; min-width: 200px; font-weight: 600; }
@@ -395,7 +395,7 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .trk-others select { height: 32px; font-size: 13px; }
 #trk-preset-edit > .help { margin: 10px 0 4px; max-width: 90ch; font-size: 12.5px; }
 .trk-missing-rule { color: var(--warn); }
-#trk-output { max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+#trk-output { height: 36px; max-width: 420px; margin-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #view-tracks .table-wrap { min-height: 160px; }
 #trk-after { padding-top: 12px; }
 
