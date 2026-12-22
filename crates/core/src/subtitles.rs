@@ -326,6 +326,58 @@ pub fn search(
         query(video, &name, wanted)
     );
     let answer = net.json(false, &url, &session.headers(account, &mut bearer), None)?;
+    Ok(offers(&answer, &name, wanted))
+}
+
+/// An episode that subtitles are looked for without a video at hand.
+#[derive(Debug, Clone)]
+pub struct EpisodeOf<'a> {
+    pub series: &'a str,
+    /// The series at TMDb; tells it from others of the same name.
+    pub tmdb_id: Option<u64>,
+    pub season: u32,
+    pub number: u32,
+}
+
+/// The subtitles on offer for an episode, best first as in [`search`].
+pub fn search_episode(
+    net: &dyn Net,
+    account: &Account,
+    session: &Session,
+    episode: &EpisodeOf,
+    wanted: &[String],
+) -> Result<Vec<Found>, String> {
+    let mut bearer = String::new();
+    let mut sorted = wanted.to_vec();
+    sorted.sort();
+    let series = match episode.tmdb_id {
+        Some(id) => format!("parent_tmdb_id={id}"),
+        None => format!("query={}", encode(&episode.series.to_lowercase())),
+    };
+    let url = format!(
+        "{}?episode_number={}&languages={}&{series}&season_number={}&type=episode",
+        session.url("/subtitles"),
+        episode.number,
+        sorted.join(","),
+        episode.season
+    );
+    let answer = net.json(false, &url, &session.headers(account, &mut bearer), None)?;
+    let name = Wanted {
+        title: episode.series.to_string(),
+        year: None,
+        episode: Some((episode.season, episode.number)),
+        words: Vec::new(),
+    };
+    let mut found = offers(&answer, &name, wanted);
+    if episode.tmdb_id.is_some() {
+        // Asked for by its id, it is the right series under any name.
+        found.iter_mut().for_each(|f| f.fits = true);
+    }
+    Ok(found)
+}
+
+/// What an answer offers, best first.
+fn offers(answer: &Json, name: &Wanted, wanted: &[String]) -> Vec<Found> {
     let flag = |a: &Json, key: &str| a.get(key).and_then(Json::as_bool).unwrap_or(false);
     // Each offer with how well its title fits and how much its release is named like the file.
     let mut found: Vec<(Found, f64, usize)> = answer
@@ -406,7 +458,7 @@ pub fn search(
             .then((a.hearing_impaired, !a.trusted).cmp(&(b.hearing_impaired, !b.trusted)))
             .then(b.downloads.cmp(&a.downloads))
     });
-    Ok(found.into_iter().map(|(found, _, _)| found).collect())
+    found.into_iter().map(|(found, _, _)| found).collect()
 }
 
 /// Where the subtitle of a video in a language goes: `Film.de.srt` beside `Film.mkv`.
@@ -431,21 +483,15 @@ pub struct Saved {
     pub remaining: Option<u64>,
 }
 
-/// Fetches a subtitle and saves it beside the video. An existing file is never
-/// overwritten (`target_exists`), and nothing is fetched in that case.
-pub fn download(
+/// The text of a subtitle, and the downloads left today where the service says so.
+pub fn fetch(
     net: &dyn Net,
     account: &Account,
     session: &Session,
-    video: &Path,
-    found: &Found,
-) -> Result<Saved, String> {
-    let path = target(video, &found.language);
-    if path.exists() {
-        return Err("target_exists".into());
-    }
+    file_id: u64,
+) -> Result<(Vec<u8>, Option<u64>), String> {
     let mut bearer = String::new();
-    let body = json!({ "file_id": found.file_id, "sub_format": "srt" });
+    let body = json!({ "file_id": file_id, "sub_format": "srt" });
     let answer = net.json(
         true,
         &session.url("/download"),
@@ -461,6 +507,23 @@ pub fn download(
     if data.is_empty() {
         return Err("subtitle_empty".into());
     }
+    Ok((data, answer.get("remaining").and_then(Json::as_u64)))
+}
+
+/// Fetches a subtitle and saves it beside the video. An existing file is never
+/// overwritten (`target_exists`), and nothing is fetched in that case.
+pub fn download(
+    net: &dyn Net,
+    account: &Account,
+    session: &Session,
+    video: &Path,
+    found: &Found,
+) -> Result<Saved, String> {
+    let path = target(video, &found.language);
+    if path.exists() {
+        return Err("target_exists".into());
+    }
+    let (data, remaining) = fetch(net, account, session, found.file_id)?;
     let part = path.with_extension("srt.part");
     fs::write(&part, &data).map_err(|e| e.to_string())?;
     if path.exists() {
@@ -468,10 +531,7 @@ pub fn download(
         return Err("target_exists".into());
     }
     fs::rename(&part, &path).map_err(|e| e.to_string())?;
-    Ok(Saved {
-        path,
-        remaining: answer.get("remaining").and_then(Json::as_u64),
-    })
+    Ok(Saved { path, remaining })
 }
 
 /// The videos among `paths`; folders are searched, with `recursive` also their subfolders.
@@ -596,6 +656,33 @@ mod tests {
         assert!(calls[1].starts_with(
             "GET https://vip-api.opensubtitles.com/api/v1/subtitles?episode_number=5&languages=de,en&query=dark&season_number=1&type=episode auth=true"
         ), "{}", calls[1]);
+    }
+
+    #[test]
+    fn an_episode_is_asked_for_by_the_id_of_its_series() {
+        let net = FakeNet::default();
+        let mut episode = EpisodeOf {
+            series: "Dark & Co",
+            tmdb_id: Some(70523),
+            season: 1,
+            number: 5,
+        };
+        let session = Session::default();
+        let wanted = ["en".to_string()];
+        let found = search_episode(&net, &account(), &session, &episode, &wanted).unwrap();
+        assert!(found.iter().all(|f| f.fits));
+        assert_eq!(found[0].language, "en");
+        episode.tmdb_id = None;
+        search_episode(&net, &account(), &session, &episode, &wanted).unwrap();
+        let calls = net.calls.lock().unwrap();
+        assert!(calls[0].contains(
+            "?episode_number=5&languages=en&parent_tmdb_id=70523&season_number=1&type=episode "
+        ));
+        assert!(
+            calls[1].contains("&query=dark%20%26%20co&season_number=1&"),
+            "{}",
+            calls[1]
+        );
     }
 
     #[test]

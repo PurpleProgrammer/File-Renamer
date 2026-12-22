@@ -237,3 +237,31 @@ fn track_changes_can_be_taken_back() {
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert_eq!(languages(&tools, &file), ["en", "de", "fr"]);
 }
+
+#[test]
+fn subtitle_times_are_read_as_mkvmerge_writes_them() {
+    let Some(tools) = tools() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let srt: String = (0..150)
+        .map(|n| {
+            let at = |s: u32| format!("00:{:02}:{:02},250", s / 60, s % 60);
+            format!("{}\n{} --> {}\nLine\n\n", n + 1, at(n * 7), at(n * 7 + 2))
+        })
+        .collect();
+    std::fs::write(dir.path().join("a.srt"), srt).unwrap();
+    // With the index, and with none, so that the file is gone through.
+    for cues in ["0:all", "0:none"] {
+        let out = dir.path().join("a.mkv");
+        let status = Command::new(&tools.mkvmerge)
+            .args(["-q", "--cues", cues, "--language", "0:de", "-o"])
+            .arg(&out)
+            .arg(dir.path().join("a.srt"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let found = file_renamer_core::subtitle_times::read(&out).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].starts.len(), 150);
+        assert!((found[0].starts[149] - 1043.25).abs() < 0.002);
+    }
+}
