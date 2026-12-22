@@ -5,7 +5,7 @@ full notes, with a German translation, are on the
 [release pages](https://github.com/PurpleProgrammer/Renovo/releases).
 Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 1.1.0 – 2026-12-22
 
 ### Changed
 - **“Tracks” shows where the files go.** “Replace originals” or “To another folder” is now a visible choice, with the full path of the folder. Before, the target folder was hidden behind a line of text that did not look like a button.
