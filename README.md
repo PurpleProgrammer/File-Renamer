@@ -6,11 +6,11 @@
 
 Renames movies, series, music, photos and any other files. Renovo first shows what each file would be called; nothing changes until you confirm, and every rename can be taken back.
 
-Version 1.0, written in Rust. Desktop app (Tauri) for Windows, macOS and Linux, plus the command line tool `renovo`. Interface in English and German. All changes: [CHANGELOG.md](CHANGELOG.md).
+Version 1.1, written in Rust. Desktop app (Tauri) for Windows, macOS and Linux, plus the command line tool `renovo`. Interface in English and German. All changes: [CHANGELOG.md](CHANGELOG.md).
 
 Up to version 0.8 the app was called File Renamer. Settings folder, history and update source stay the same, and an installed copy updates itself. The command line tool was called `file-renamer`; that name still works for now and points to `renovo`.
 
-## What version 1.0 does
+## What version 1.1 does
 
 | Area | Where the names come from |
 | --- | --- |
