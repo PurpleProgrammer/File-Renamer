@@ -256,6 +256,11 @@ function bind() {
     state.tracks.layout = state.tracks.model.tracks.map(wantedFrom);
     renderTracks();
   });
+  $('trk-all').addEventListener('change', () => {
+    if (state.tracks.busy) return;
+    for (const wanted of state.tracks.layout) wanted.keep = $('trk-all').checked;
+    renderTracks();
+  });
   $('trk-go').addEventListener('click', applyTracks);
   document.querySelectorAll('#trk-modes .trk-mode').forEach((button) =>
     button.addEventListener('click', () => {
@@ -1141,6 +1146,11 @@ function renderTrackList() {
   const { model, layout, busy } = state.tracks;
   const list = $('trk-list');
   list.replaceChildren();
+  const kept = layout.filter((w) => w.keep).length;
+  $('trk-all').checked = kept === layout.length;
+  $('trk-all').indeterminate = kept > 0 && kept < layout.length;
+  $('trk-all').disabled = busy;
+  $('trk-all-count').textContent = t('trk.all_count', { n: kept, total: layout.length });
   layout.forEach((wanted, index) => {
     const track = model.tracks.find((x) => x.id === wanted.id);
     const was = model.tracks.indexOf(track);
@@ -1244,10 +1254,11 @@ function renderTrackSummary() {
     return;
   }
   const changes = layoutChanges();
-  $('trk-how').textContent = !changes ? t('trk.how_same') : needsRemux() ? t('trk.how_remux') : t(box.output ? 'trk.how_edit_folder' : 'trk.how_edit');
+  const nothing = !box.layout.some((w) => w.keep);
+  $('trk-how').textContent = box.model && nothing ? t('trk.why.nothing_kept') : !changes ? t('trk.how_same') : needsRemux() ? t('trk.how_remux') : t(box.output ? 'trk.how_edit_folder' : 'trk.how_edit');
   $('trk-how').classList.toggle('warn', changes && needsRemux());
   const open = box.rows.filter((row) => row.state === 'ready').length;
-  $('trk-go').disabled = box.busy || open === 0 || !changes || !box.layout.some((w) => w.keep);
+  $('trk-go').disabled = box.busy || open === 0 || !changes || nothing;
   $('trk-go').textContent = trackGoText(open);
   $('trk-reset').hidden = !changes;
   $('trk-reset').disabled = box.busy;
