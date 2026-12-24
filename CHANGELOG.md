@@ -5,6 +5,11 @@ full notes, with a German translation, are on the
 [release pages](https://github.com/PurpleProgrammer/Renovo/releases).
 Versions follow [semantic versioning](https://semver.org/).
 
+## 1.2.0 – unreleased
+
+### New
+- **Keep or remove all tracks at once.** In “Tracks”, a checkbox above the list switches every track on or off, and shows how many are kept.
+
 ## 1.1.0 – 2026-12-22
 
 ### Changed

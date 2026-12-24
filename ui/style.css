@@ -335,7 +335,10 @@ table.names { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .trk-head h2 { overflow-wrap: anywhere; font-size: 16px; font-family: var(--mono); font-weight: 500; }
 .trk-save-preset { margin-left: auto; align-self: center; }
 .trk-head .warn { color: var(--warn); font-weight: 500; }
-.trk-list { list-style: none; margin: 8px 0 0; padding: 0; }
+/* Above the list: one box for all tracks, in line with the boxes below it. */
+.trk-all { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 7px 0 7px 120px; }
+.trk-all .trk-kind { cursor: pointer; }
+.trk-list { list-style: none; margin: 0; padding: 0; }
 .trk-item {
   display: grid; grid-template-columns: 44px 56px minmax(150px, 1.1fr) 84px minmax(120px, 1.4fr) 190px;
   gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line-soft);
